@@ -143,6 +143,8 @@ data:
   TELEMETRY_METRICS_RETENTION_DAYS: "90"
   TELEMETRY_LOGS_RETENTION_DAYS: "30"
   TELEMETRY_TRACES_RETENTION_DAYS: "14"
+  # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
+  RETENTION_ARCHIVE_ALLOWED_BUCKETS: {{ .Values.tfoBackend.env.RETENTION_ARCHIVE_ALLOWED_BUCKETS | default "" | quote }}
   TELEMETRY_AGGREGATION_ENABLED: "true"
   TELEMETRY_AGGREGATION_INTERVALS: "1m,5m,15m,1h,1d"
   TELEMETRY_BATCH_SIZE: "1000"
@@ -195,6 +197,9 @@ data:
 
   # ── Default QAN Monitoring ─────────────────────────────────────────────────────
   DB_MONITORING_ALLOW_INTERNAL_HOST: "true"
+  # allowlist of internal DB hosts for connection-tests; preferred over legacy
+  # DB_MONITORING_ALLOW_INTERNAL_HOSTS; metadata IPs always blocked.
+  DB_MONITORING_ALLOWED_INTERNAL_HOSTS: {{ .Values.tfoBackend.env.DB_MONITORING_ALLOWED_INTERNAL_HOSTS | default "" | quote }}
 
 {{- /*
   tfo-viz env vars are rendered inline in tfo-viz/deployment.yaml

@@ -1435,6 +1435,9 @@ tfoBackend:
     DB_LOGGING: "false"
     # Allow DB monitoring to connect to internal/private hosts (self-monitoring)
     DB_MONITORING_ALLOW_INTERNAL_HOSTS: "true"
+    # allowlist of internal DB hosts for connection-tests; preferred over legacy
+    # DB_MONITORING_ALLOW_INTERNAL_HOSTS; metadata IPs always blocked.
+    DB_MONITORING_ALLOWED_INTERNAL_HOSTS: ""
     # ClickHouse
     CLICKHOUSE_HOST: "clickhouse"
     CLICKHOUSE_PORT: "8123"
@@ -1507,6 +1510,8 @@ tfoBackend:
     # Telemetry
     OTEL_SERVICE_NAME: "tfo-backend"
     OTEL_EXPORTER_OTLP_ENDPOINT: "http://tfo-collector:4318"
+    # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
+    RETENTION_ARCHIVE_ALLOWED_BUCKETS: ""
     # Logging
     LOG_LEVEL: "info"
     LOG_FORMAT: "json"
@@ -1540,6 +1545,7 @@ tfoBackend:
         - JWT_SECRET
         - JWT_REFRESH_SECRET
         - ENCRYPTION_KEY
+        - API_KEY_HASH_SECRET
         - MFA_ENCRYPTION_KEY
         - LLM_ENCRYPTION_KEY
         - SESSION_SECRET
@@ -2485,6 +2491,8 @@ secrets:
       SESSION_SECRET: ""
       # Encryption keys (generate with: openssl rand -hex 32)
       ENCRYPTION_KEY: ""
+      # optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY
+      API_KEY_HASH_SECRET: ""
       MFA_ENCRYPTION_KEY: ""
       LLM_ENCRYPTION_KEY: ""
   # -- Dedicated secret for TFO Agent credentials (separate from backend secrets)

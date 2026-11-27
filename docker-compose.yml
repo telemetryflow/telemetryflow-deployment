@@ -202,6 +202,8 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:-}
       LLM_ENCRYPTION_KEY: ${LLM_ENCRYPTION_KEY:-}
       API_KEY: ${API_KEY:-}
+      # optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY
+      API_KEY_HASH_SECRET: ${API_KEY_HASH_SECRET:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:${FRONTEND_PORT:-8080}}
     ports:
       - "${BACKEND_PORT:-3000}:3000"
@@ -252,6 +254,8 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:-}
       LLM_ENCRYPTION_KEY: ${LLM_ENCRYPTION_KEY:-}
       API_KEY: ${API_KEY:-}
+      # optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY
+      API_KEY_HASH_SECRET: ${API_KEY_HASH_SECRET:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:${FRONTEND_PORT:-8080}}
     ports:
       - "${BACKEND_PORT:-3000}:3000"

@@ -516,6 +516,9 @@ tfoBackend:
 
     # ── DB Monitoring ───────────────────────────────────────────────────────────
     DB_MONITORING_ALLOW_INTERNAL_HOSTS: "true"
+    # allowlist of internal DB hosts for connection-tests; preferred over legacy
+    # DB_MONITORING_ALLOW_INTERNAL_HOSTS; metadata IPs always blocked.
+    DB_MONITORING_ALLOWED_INTERNAL_HOSTS: ""
 
     # ── reCAPTCHA ────────────────────────────────────────────────────────────────
     RECAPTCHA_MIN_SCORE: "0.5"
@@ -596,6 +599,8 @@ tfoBackend:
     TELEMETRY_METRICS_RETENTION_DAYS: "365"
     TELEMETRY_LOGS_RETENTION_DAYS: "90"
     TELEMETRY_TRACES_RETENTION_DAYS: "30"
+    # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
+    RETENTION_ARCHIVE_ALLOWED_BUCKETS: ""
     TELEMETRY_AGGREGATION_ENABLED: "true"
     TELEMETRY_AGGREGATION_INTERVALS: "1m,5m,15m,1h,1d"
     TELEMETRY_BATCH_SIZE: "2000"

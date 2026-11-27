@@ -29,6 +29,8 @@ tfo_backend_nats_port: "{{ tfo_nats_client_port }}"
 tfo_backend_jwt_secret: "<CHANGE_ME>"
 tfo_backend_session_secret: "<CHANGE_ME>"
 tfo_backend_encryption_key: "<CHANGE_ME>"
+# optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY
+tfo_backend_api_key_hash_secret: ""
 tfo_backend_mfa_encryption_key: "<CHANGE_ME>"
 tfo_backend_llm_encryption_key: "<CHANGE_ME>"
 
