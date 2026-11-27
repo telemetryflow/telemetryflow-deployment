@@ -1438,6 +1438,8 @@ tfoBackend:
     # allowlist of internal DB hosts for connection-tests; preferred over legacy
     # DB_MONITORING_ALLOW_INTERNAL_HOSTS; metadata IPs always blocked.
     DB_MONITORING_ALLOWED_INTERNAL_HOSTS: ""
+    # optional per-org anomaly-detection-rule cap; unset = 100
+    AI_INTEL_MAX_DETECTION_RULES_PER_ORG: ""
     # ClickHouse
     CLICKHOUSE_HOST: "clickhouse"
     CLICKHOUSE_PORT: "8123"
@@ -1548,6 +1550,7 @@ tfoBackend:
         - API_KEY_HASH_SECRET
         - MFA_ENCRYPTION_KEY
         - LLM_ENCRYPTION_KEY
+        - ITSM_ENCRYPTION_KEY
         - SESSION_SECRET
         - AUTH0_CLIENT_SECRET
         - RECAPTCHA_SECRET_KEY
@@ -2495,6 +2498,8 @@ secrets:
       API_KEY_HASH_SECRET: ""
       MFA_ENCRYPTION_KEY: ""
       LLM_ENCRYPTION_KEY: ""
+      # REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
+      ITSM_ENCRYPTION_KEY: ""
   # -- Dedicated secret for TFO Agent credentials (separate from backend secrets)
       RECAPTCHA_SECRET_KEY: ""
       SMTP_USER: ""

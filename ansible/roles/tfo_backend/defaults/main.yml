@@ -33,6 +33,8 @@ tfo_backend_encryption_key: "<CHANGE_ME>"
 tfo_backend_api_key_hash_secret: ""
 tfo_backend_mfa_encryption_key: "<CHANGE_ME>"
 tfo_backend_llm_encryption_key: "<CHANGE_ME>"
+# REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
+tfo_backend_itsm_encryption_key: ""
 
 tfo_backend_env_file: "{{ tfo_platform_config_dir }}/backend.env"
 tfo_backend_compose_file: "{{ tfo_platform_install_dir }}/docker-compose.backend.yml"

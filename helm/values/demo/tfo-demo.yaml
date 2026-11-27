@@ -504,6 +504,8 @@ tfoBackend:
     # allowlist of internal DB hosts for connection-tests; preferred over legacy
     # DB_MONITORING_ALLOW_INTERNAL_HOSTS; metadata IPs always blocked.
     DB_MONITORING_ALLOWED_INTERNAL_HOSTS: ""
+    # optional per-org anomaly-detection-rule cap; unset = 100
+    AI_INTEL_MAX_DETECTION_RULES_PER_ORG: ""
 
     # ── reCAPTCHA ────────────────────────────────────────────────────────────────
     RECAPTCHA_MIN_SCORE: "0.5"
@@ -1202,6 +1204,8 @@ secrets:
       API_KEY_HASH_SECRET: ""
       MFA_ENCRYPTION_KEY: "<CHANGE_ME>"
       LLM_ENCRYPTION_KEY: "<CHANGE_ME>"
+      # REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
+      ITSM_ENCRYPTION_KEY: ""
       AUTH0_CLIENT_SECRET: ""
 
   tfoAgent:
