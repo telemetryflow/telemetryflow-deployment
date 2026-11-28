@@ -110,7 +110,7 @@ secrets:
     JWT_REFRESH_SECRET: "<CHANGE_ME>"
     ENCRYPTION_KEY: "<CHANGE_ME>"
     # optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY
-    API_KEY_HASH_SECRET: ""
+    API_KEY_HASH_SECRET: "<CHANGE_ME>"
     MFA_ENCRYPTION_KEY: "<CHANGE_ME>"
     LLM_ENCRYPTION_KEY: "<CHANGE_ME>"
     # REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
