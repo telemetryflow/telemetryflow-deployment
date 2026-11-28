@@ -488,6 +488,10 @@ tfoBackend:
     # ── Valkey memory ceilings (mirror cache/queue config.maxmemory) ────────────
     VALKEY_MAX_MEMORY: "1gb"
     QUEUE_VALKEY_MAX_MEMORY: "1gb"
+    # Queue memory backstops sized for the 1gb queue-valkey (~0.4-0.8 MB/job):
+    # DLQ 500 (~0.25 GB) + telemetry waiting 600 (~0.48 GB) stays under 1gb.
+    QUEUE_DLQ_MAX_JOBS: "500"
+    QUEUE_TELEMETRY_MAX_WAITING: "600"
 
     # ── Queue rate limits (jobs/sec) ────────────────────────────────────────────
     QUEUE_OTLP_RATE_LIMIT: "500"
@@ -592,6 +596,13 @@ tfoBackend:
     TELEMETRY_METRICS_RETENTION_DAYS: "15"
     TELEMETRY_LOGS_RETENTION_DAYS: "15"
     TELEMETRY_TRACES_RETENTION_DAYS: "15"
+    # RAW ClickHouse TTL (metrics/logs/traces/QAN). staging = 7 days.
+    # Changing this re-applies only on fresh migrate — run
+    # scripts/apply-clickhouse-retention.sh to ALTER a live table.
+    TELEMETRY_RETENTION_DAYS: "7"
+    # Total lifetime before permanent delete from the S3 archive (days from ingest).
+    # Must be > TELEMETRY_RETENTION_DAYS.
+    TELEMETRY_ARCHIVE_RETENTION_DAYS: "30"
     # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
     RETENTION_ARCHIVE_ALLOWED_BUCKETS: ""
     TELEMETRY_AGGREGATION_ENABLED: "true"
@@ -817,6 +828,15 @@ tfoViz:
     TELEMETRYFLOW_OTLP_ENDPOINT: "https://api-staging.telemetryflow.id/v2"
     TELEMETRYFLOW_BASE_URL: "/"
 
+    # ── Appearance Defaults (browser-exposed via runtime-config.js; SAFE, never secret) ──
+    # Initial defaults only — a user's saved choice + in-app Settings → Appearance win.
+    TELEMETRYFLOW_THEME_MODE: "light"                 # dark | light | system
+    TELEMETRYFLOW_COLOR_THEME: "one-dark-pro"         # one-dark-pro|one|monokai|one-monokai|github|dracula|night-owl|atom
+    TELEMETRYFLOW_COLOR_THEME_DARK: "one-dark-pro"    # palette for DARK mode (One Dark Pro)
+    TELEMETRYFLOW_COLOR_THEME_LIGHT: "one-dark-pro"   # palette for LIGHT mode (One Light Pro)
+    TELEMETRYFLOW_STAT_CARD_THEME: "hero-number"      # default|classic|header-bar|overline|icon-tile|glass|spectrum-edge|telemetry-hud|gradient-header|minimal-framed|status-rail|hero-number
+    TELEMETRYFLOW_STAT_CARD_GRAPH: "none"             # none | line | bar | donut
+
     # ── Logo & Assets ─────────────────────────────────────────────────────────
     # NOTE: logo overrides must be an http(s):// URL or a /assets/ public path.
     # "src/..." paths are ignored by resolveLogoPath() and the bundled default is used.
@@ -841,6 +861,8 @@ tfoViz:
     # ── Caching & Refresh ─────────────────────────────────────────────────────
     TELEMETRYFLOW_USE_MOCK: "false"
     TELEMETRYFLOW_REFRESH_INTERVAL: "5000"
+    # LLM Playground run timeout (ms) — extended-thinking models (Opus 5/5.5) are slow.
+    TELEMETRYFLOW_PLAYGROUND_RUN_TIMEOUT: "300000"
     TELEMETRYFLOW_ENABLE_CACHE: "true"
     TELEMETRYFLOW_CACHE_TTL: "300000"
 
