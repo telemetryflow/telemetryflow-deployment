@@ -207,6 +207,7 @@ services:
       # REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
       ITSM_ENCRYPTION_KEY: ${ITSM_ENCRYPTION_KEY:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:${FRONTEND_PORT:-8080}}
+      RUM_INGESTION_ENABLED: ${RUM_INGESTION_ENABLED:-false}
     ports:
       - "${BACKEND_PORT:-3000}:3000"
     volumes:
@@ -261,6 +262,7 @@ services:
       # REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
       ITSM_ENCRYPTION_KEY: ${ITSM_ENCRYPTION_KEY:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:${FRONTEND_PORT:-8080}}
+      RUM_INGESTION_ENABLED: ${RUM_INGESTION_ENABLED:-false}
     ports:
       - "${BACKEND_PORT:-3000}:3000"
     volumes:

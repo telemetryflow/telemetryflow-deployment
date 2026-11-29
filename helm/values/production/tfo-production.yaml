@@ -424,6 +424,8 @@ tfoBackend:
     LOG_PRETTY_PRINT: "false"  # compact JSON in production — reduces log payload size
     LOG_FILE_ENABLED: "false"
     CORS_ORIGIN: "https://platform.telemetryflow.id"
+    # RUM ingestion kill-switch (off by default in the app; enabled here)
+    RUM_INGESTION_ENABLED: "true"
 
     # ── Service Identity (TelemetryFlow) ──────────────────────────────────────────
     OTEL_SERVICE_NAME: "telemetryflow-platform"

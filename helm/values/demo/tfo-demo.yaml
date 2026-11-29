@@ -408,6 +408,8 @@ tfoBackend:
     LOG_PRETTY_PRINT: "false"
     LOG_FILE_ENABLED: "false"
     CORS_ORIGIN: "*"
+    # RUM ingestion kill-switch (off by default in the app; enabled here)
+    RUM_INGESTION_ENABLED: "true"
 
     # ── Service Identity (TelemetryFlow) ──────────────────────────────────────────
     # Source: .env-telemetryflow [7] BACKEND — OPENTELEMETRY CONFIGURATION

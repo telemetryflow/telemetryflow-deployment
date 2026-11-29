@@ -1519,6 +1519,8 @@ tfoBackend:
     LOG_FORMAT: "json"
     # CORS
     CORS_ORIGIN: "*"
+    # RUM ingestion kill-switch (chart base default; per-env values override to "true")
+    RUM_INGESTION_ENABLED: "false"
     # SSO Providers (all disabled by default — enable per-deployment in manifests)
     TELEMETRYFLOW_SSO_GOOGLE: "false"
     TELEMETRYFLOW_SSO_MICROSOFT: "false"

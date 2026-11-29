@@ -97,6 +97,7 @@ tfoBackend:
     NODE_ENV: production
     LOG_LEVEL: warn
     CORS_ORIGIN: https://telemetryflow.eks
+    RUM_INGESTION_ENABLED: "true"
     THROTTLE_LIMIT: "1000"
     THROTTLE_TTL: "60000"
     THROTTLE_INGESTION_LIMIT: "5000"

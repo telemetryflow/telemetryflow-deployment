@@ -31,6 +31,7 @@ data:
   PORT: {{ .Values.tfoBackend.ports.http | toString | quote }}
   TZ: {{ .Values.global.timezone | default "UTC" | quote }}
   CORS_ORIGIN: {{ .Values.tfoBackend.env.CORS_ORIGIN | default "*" | quote }}
+  RUM_INGESTION_ENABLED: {{ .Values.tfoBackend.env.RUM_INGESTION_ENABLED | default "false" | quote }}
   LOG_LEVEL: {{ .Values.tfoBackend.env.LOG_LEVEL | default "info" | quote }}
   LOGGER_TYPE: {{ .Values.tfoBackend.env.LOGGER_TYPE | default "winston" | quote }}
   LOG_PRETTY_PRINT: "false"
