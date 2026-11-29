@@ -249,6 +249,7 @@ tfoCollector:
         check_interval: 1s
     exporters:
       otlp_http/backend:
+        encoding: json
         endpoint: "http://tfo-backend.observability.svc.cluster.local:3100"
         headers:
           X-Service-Namespace: "telemetryflow"

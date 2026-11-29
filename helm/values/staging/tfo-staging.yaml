@@ -251,6 +251,7 @@ tfoCollector:
               - set(attributes["service.name"], attributes["k8s.pod.name"]) where attributes["service.name"] == nil and attributes["k8s.pod.name"] != nil
     exporters:
       otlp_http/backend:
+        encoding: json
         endpoint: "http://tfo-backend.observability.svc.cluster.local:3100"
         headers:
           X-Service-Namespace: "telemetryflow"

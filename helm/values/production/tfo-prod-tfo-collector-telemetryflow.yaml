@@ -78,6 +78,7 @@ tfoCollector:
         check_interval: 3s
     exporters:
       otlp_http/backend:
+        encoding: json
         endpoint: "https://api.telemetryflow.id"
         headers:
           X-Service-Namespace: "telemetryflow"
