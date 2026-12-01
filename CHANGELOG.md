@@ -7,7 +7,7 @@
 
   <h3>TelemetryFlow Deployment</h3>
 
-[![Version](https://img.shields.io/badge/Version-2.6.1-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-2.6.0-orange.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat&logo=docker)](https://hub.docker.com/r/telemetryflow/telemetryflow-platform)
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&style=flat-square)](https://go.dev/)
@@ -106,7 +106,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The PostgreSQL self-monitoring (QAN) requires `shared_preload_libraries =
   'pg_stat_statements'`; the `postgresql` chart already ships this via the
   statefulset args (`-c shared_preload_libraries=pg_stat_statements`).
-
 
 ## [2.0.0] - 2026-09-12
 

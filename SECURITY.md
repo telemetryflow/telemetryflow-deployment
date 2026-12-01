@@ -43,7 +43,7 @@ or pull requests.
 
 Instead, please report them to:
 
-> **security@telemetryflow.id**
+> **<security@telemetryflow.id>**
 
 We aim to respond within **72 hours** and will keep you updated throughout the
 remediation process. Please include:
@@ -116,4 +116,4 @@ We ask that you:
 ## Contact
 
 For non-security questions, open a [GitHub Issue](https://github.com/telemetryflow/telemetryflow-deployment/issues).
-For security concerns, email **security@telemetryflow.id**.
+For security concerns, email **<security@telemetryflow.id>**.

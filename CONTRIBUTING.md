@@ -142,7 +142,7 @@ make docker-up-core
 
 **Do not** report security vulnerabilities through public GitHub issues.
 
-Please report them to **security@telemetryflow.id**. See [SECURITY.md](./SECURITY.md)
+Please report them to **<security@telemetryflow.id>**. See [SECURITY.md](./SECURITY.md)
 for full details.
 
 ---
