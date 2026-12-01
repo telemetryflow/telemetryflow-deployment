@@ -21,7 +21,10 @@ services:
         max-size: "{{ tfo_collector_log_max_size }}"
         max-file: "{{ tfo_collector_log_max_file }}"
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:{{ tfo_collector_health_check_port }}/health"]
+      # distroless collector image ships no shell/wget — use the static probe
+      # binary baked into the image. It probes http://localhost:13133/ by
+      # default; override with TFO_HEALTHCHECK_URL if the health port differs.
+      test: ["CMD", "/usr/local/bin/healthcheck"]
       interval: 30s
       timeout: 10s
       retries: 5

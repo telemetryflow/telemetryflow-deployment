@@ -65,7 +65,7 @@ OPTIONS
       --limit     Host/group pattern passed to --limit
                   (e.g. tfo_db, tfo_agents, platform-node).
       --          Everything after this is passed to every stage verbatim,
-                  e.g. -- -e tfo_backend_version=2.5.8 -t docker
+                  e.g. -- -e tfo_backend_version=2.6.0 -t docker
 
 LOGS
   Every run writes its own directory under artifacts/, so a long run can

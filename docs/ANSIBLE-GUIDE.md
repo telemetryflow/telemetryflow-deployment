@@ -356,7 +356,7 @@ ansible-playbook ansible/playbooks/deploy-backend.yml -i ansible/inventory.yml -
 ```bash
 # Update a single component image
 ansible-playbook ansible/playbooks/deploy-backend.yml -i ansible/inventory.yml \
-  -e "tfo_backend_version=2.5.8"
+  -e "tfo_backend_version=2.6.0"
 
 # Update K8s via Helm
 cd ansible-k8s

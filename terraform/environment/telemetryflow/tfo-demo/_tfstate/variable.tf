@@ -20,13 +20,13 @@
 variable "aws_region" {
   description = "The AWS region to deploy tfstate"
   type        = string
-  default     = "{AWS_DEFAULT_REGION}"
+  default     = "ap-southeast-1"
 }
 
 variable "aws_account_id_destination" {
   description = "The AWS Account ID to deploy tfstate in"
   type        = string
-  default     = "{AWS_ACCOUNT_ID}"
+  default     = "112233445566"
 }
 
 variable "aws_account_profile_destination" {
@@ -81,19 +81,19 @@ variable "department" {
 variable "tfstate_bucket" {
   description = "Name of bucket to store tfstate"
   type        = string
-  default     = "tfo-tf-state-{AWS_ACCOUNT_ID}-{AWS_DEFAULT_REGION}"
+  default     = "tfo-tf-state-112233445566-ap-southeast-1"
 }
 
 variable "tfstate_dynamodb_table" {
   description = "Name of dynamodb table to store tfstate lock"
   type        = string
-  default     = "tfo-ddb-tf-state-{AWS_ACCOUNT_ID}-{AWS_DEFAULT_REGION}"
+  default     = "tfo-ddb-tf-state-112233445566-ap-southeast-1"
 }
 
 variable "tfstate_path" {
   description = "Path .tfstate in Bucket"
   type        = string
-  default     = "telemetryflow/{AWS_ACCOUNT_ID}/tfstate/terraform.tfstate"
+  default     = "telemetryflow/112233445566/tfstate/terraform.tfstate"
 }
 
 variable "tfstate_encrypt" {

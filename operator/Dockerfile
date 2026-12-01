@@ -6,11 +6,13 @@
 # =============================================================================
 # Build stage
 # =============================================================================
-FROM golang:1.26-alpine AS builder
+FROM golang:1.26-trixie AS builder
 
 WORKDIR /workspace
 
-RUN apk add --no-cache git ca-certificates tzdata
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends git ca-certificates tzdata && \
+    rm -rf /var/lib/apt/lists/*
 
 COPY go.mod go.sum ./
 RUN go mod download
@@ -27,21 +29,21 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
 # =============================================================================
 # Production stage
 # =============================================================================
-FROM alpine:3.21
+FROM debian:trixie-slim
 
 # =============================================================================
 # TelemetryFlow Metadata Labels (OCI Image Spec)
 # =============================================================================
 LABEL org.opencontainers.image.title="TelemetryFlow Operator"
 LABEL org.opencontainers.image.description="TelemetryFlow Platform Observability - Kubernetes Operator for managing TelemetryFlow deployments"
-LABEL org.opencontainers.image.version="1.4.2"
+LABEL org.opencontainers.image.version="1.5.0"
 LABEL org.opencontainers.image.vendor="Telemetri Data Indonesia"
 LABEL org.opencontainers.image.authors="TelemetryFlow <support@telemetryflow.id>"
 LABEL org.opencontainers.image.url="https://telemetryflow.id"
 LABEL org.opencontainers.image.documentation="https://docs.telemetryflow.id"
 LABEL org.opencontainers.image.source="https://github.com/telemetryflow/telemetryflow-deployment"
 LABEL org.opencontainers.image.licenses="Apache-2.0"
-LABEL org.opencontainers.image.base.name="alpine:3.21"
+LABEL org.opencontainers.image.base.name="debian:trixie-slim"
 LABEL io.telemetryflow.product="TelemetryFlow Platform"
 LABEL io.telemetryflow.component="telemetryflow-operator"
 LABEL io.telemetryflow.platform="CEOP"
@@ -49,16 +51,20 @@ LABEL io.telemetryflow.maintainer="TelemetryFlow"
 
 WORKDIR /
 
-RUN apk upgrade --no-cache && \
-    apk add --no-cache dumb-init wget ca-certificates tzdata && \
-    rm -rf /var/cache/apk/*
+RUN apt-get update && \
+    apt-get upgrade -y && \
+    apt-get install -y --no-install-recommends dumb-init wget ca-certificates tzdata && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
 
-RUN addgroup -g 10001 -S operator && \
-    adduser -S operator -u 10001 -G operator
+# Debian ships a default "operator" account (uid/gid 37); remove it so we can
+# claim the name at the non-root uid/gid 10001 expected by the pod securityContext.
+RUN userdel operator 2>/dev/null || true; \
+    groupdel operator 2>/dev/null || true; \
+    groupadd -g 10001 operator && \
+    useradd -u 10001 -g operator -M -s /usr/sbin/nologin operator
 
 COPY --from=builder /manager /manager
-COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
-COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
 RUN chown operator:operator /manager
 

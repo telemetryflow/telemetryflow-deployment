@@ -90,7 +90,7 @@ stateDiagram-v2
 | `spec.backend.resources`            | object | no       | —                                   | Resource requests/limits   |
 | `spec.collector.enabled`            | bool   | no       | `true`                              | Deploy TFO Collector       |
 | `spec.collector.replicas`           | int    | no       | `1`                                 | Collector replicas         |
-| `spec.collector.image`              | string | no       | `telemetryflow/tfo-collector:1.4.2` | Collector image            |
+| `spec.collector.image`              | string | no       | `telemetryflow/telemetryflow-collector:1.4.0` | Collector image            |
 | `spec.agent.enabled`                | bool   | no       | `true`                              | Deploy TFO Agent DaemonSet |
 | `spec.agent.image`                  | string | no       | `telemetryflow/tfo-agent:1.4.2`     | Agent image                |
 | `spec.viz.enabled`                  | bool   | no       | `true`                              | Deploy TFO Viz frontend    |

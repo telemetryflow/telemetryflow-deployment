@@ -44,7 +44,7 @@ LDFLAGS                 := -s -w \
 # =============================================================================
 # Tool Configuration
 # =============================================================================
-ENVTEST_K8S_VERSION      = 1.31.0
+ENVTEST_K8S_VERSION      = 1.34.0
 CONTAINER_TOOL          ?= docker
 PLATFORMS               ?= linux/arm64,linux/amd64,linux/s390x,linux/ppc64le
 
@@ -64,10 +64,10 @@ CONTROLLER_GEN          ?= $(LOCALBIN)/controller-gen
 ENVTEST                 ?= $(LOCALBIN)/setup-envtest
 GOLANGCI_LINT           ?= $(LOCALBIN)/golangci-lint
 
-KUSTOMIZE_VERSION       ?= v5.4.2
-CONTROLLER_TOOLS_VERSION ?= v0.16.1
-ENVTEST_VERSION         ?= release-0.19
-GOLANGCI_LINT_VERSION   ?= v1.59.0
+KUSTOMIZE_VERSION       ?= v5.8.3
+CONTROLLER_TOOLS_VERSION ?= v0.23.0
+ENVTEST_VERSION         ?= release-0.25
+GOLANGCI_LINT_VERSION   ?= v2.15.0
 
 # =============================================================================
 # Colors for Output
@@ -436,10 +436,10 @@ $(CONTROLLER_GEN): $(LOCALBIN)
 envtest: $(ENVTEST)
 $(ENVTEST): $(LOCALBIN)
 	test -s $(LOCALBIN)/setup-envtest || \
-	GOBIN=$(LOCALBIN) go install sigs.k8s.io/controller-runtime/tools/setup-envtest@latest
+	GOBIN=$(LOCALBIN) go install sigs.k8s.io/controller-runtime/tools/setup-envtest@$(ENVTEST_VERSION)
 
 ## Download golangci-lint locally if necessary
 golangci-lint: $(GOLANGCI_LINT)
 $(GOLANGCI_LINT): $(LOCALBIN)
 	test -s $(LOCALBIN)/golangci-lint && $(LOCALBIN)/golangci-lint --version | grep -q $(GOLANGCI_LINT_VERSION) || \
-	GOBIN=$(LOCALBIN) go install github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	GOBIN=$(LOCALBIN) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)

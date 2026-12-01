@@ -44,7 +44,7 @@ Output (under `ansible-k8s/artifacts/cluster/cluster-info-<timestamp>/`):
 
 ```bash
 # 1. Start the tunnel (leave it running in the background)
-ssh -i ansible-k8s/keys/tfo-example-demo.pem \
+ssh -i ansible-k8s/keys/tfo-rke2-demo-key.pem \
     -N -L 6443:127.0.0.1:6443 admin@54.179.48.79 &
 
 # 2. Point kubectl at the collected kubeconfig

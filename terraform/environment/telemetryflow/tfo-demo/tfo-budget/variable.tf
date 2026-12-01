@@ -15,13 +15,13 @@
 variable "aws_region" {
   description = "The AWS region"
   type        = string
-  default     = "{AWS_DEFAULT_REGION}"
+  default     = "ap-southeast-1"
 }
 
 variable "aws_account_id_destination" {
   description = "The AWS Account ID where budgets are created"
   type        = string
-  default     = "{AWS_ACCOUNT_ID}"
+  default     = "112233445566"
 }
 
 variable "aws_account_profile_destination" {

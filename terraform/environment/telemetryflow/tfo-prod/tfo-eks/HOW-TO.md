@@ -41,7 +41,7 @@ terraform apply
 
 ```bash
 aws eks update-kubeconfig \
-  --region {AWS_DEFAULT_REGION} \
+  --region ap-southeast-1 \
   --name tfo-eks-staging
 ```
 

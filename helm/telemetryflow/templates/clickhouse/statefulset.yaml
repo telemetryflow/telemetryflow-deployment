@@ -124,7 +124,75 @@ data:
         <parts_to_throw_insert>{{ .Values.clickhouse.config.mergeTree.parts_to_throw_insert }}</parts_to_throw_insert>
         <max_parts_in_total>{{ .Values.clickhouse.config.mergeTree.max_parts_in_total }}</max_parts_in_total>
         <allow_dimensions_outside_sorting_key>{{ .Values.clickhouse.config.mergeTree.allow_dimensions_outside_sorting_key | default 0 }}</allow_dimensions_outside_sorting_key>
+        <!-- Keep parts in compact format up to 100 MB → 1 part ≈ few S3 objects, not ~10.
+             int64 cast is REQUIRED: Helm parses values as float64, so a bare large int
+             renders in scientific notation (1.048576e+08) which ClickHouse cannot parse
+             as UInt64 → startup crash. int64 forces a plain integer. -->
+        <min_bytes_for_wide_part>{{ .Values.clickhouse.config.mergeTree.min_bytes_for_wide_part | default 104857600 | int64 }}</min_bytes_for_wide_part>
       </merge_tree>
+
+      {{- if .Values.clickhouse.config.s3.enabled }}
+      <!-- S3-backed storage: S3 is the source-of-truth for part data; the local
+           disk holds only part metadata + a bounded local read/write cache.
+           Credentials come from the node IAM instance role (no secrets in config).
+           Bucket: {{ .Values.clickhouse.config.s3.bucket }} -->
+      <storage_configuration>
+        <disks>
+          <s3_disk>
+            <type>s3</type>
+            <endpoint>{{ .Values.clickhouse.config.s3.endpoint }}</endpoint>
+            <use_environment_credentials>true</use_environment_credentials>
+            <region>{{ .Values.clickhouse.config.s3.region | default "ap-southeast-1" }}</region>
+            <support_batch_delete>true</support_batch_delete>
+            <!-- NOTE: per-disk S3 request tuning (min_upload_part_size,
+                 max_single_part_upload_size, s3_max_put_rps) was removed — not
+                 runtime-verified against CH 26.7's disk-config schema. Large parts
+                 (via local-first + async_insert_max_data_size 64MB) already keep S3
+                 object counts low. Re-add only after validating keys on CH 26.7. -->
+            <metadata_path>/var/lib/clickhouse/disks/s3_disk/</metadata_path>
+          </s3_disk>
+          <s3_cache>
+            <type>cache</type>
+            <disk>s3_disk</disk>
+            <path>/var/lib/clickhouse/disks/s3_cache/</path>
+            <max_size>{{ .Values.clickhouse.config.s3.cacheMaxSize | default "10Gi" }}</max_size>
+            <cache_on_write_operations>true</cache_on_write_operations>
+          </s3_cache>
+        </disks>
+        <policies>
+          <!-- HOT→COLD tiering. NEW parts + merges land on local gp3 (zero S3 PUT),
+               consolidate into large parts, then (optionally) move to S3 by per-table
+               TTL (TO VOLUME 's3'). S3 receives a few large, compressed objects/day
+               instead of millions of tiny parts.
+               move_factor = disk-full safety valve: once local free space drops below
+               12%, ClickHouse auto-moves oldest parts to S3 (keeps the old "never wedge
+               on disk-full" guarantee WITHOUT writing S3-first).
+
+               ⚠️  INVARIANT: <local> MUST be the FIRST volume. Putting <s3> first makes
+               every raw part PUT straight to S3 → PUT-cost explosion (~$3k+/mo).
+               Enforced in CI by scripts/test-clickhouse-storage-policy.sh. -->
+          <default>
+            <volumes>
+              <local>
+                <disk>default</disk>
+              </local>
+              <s3>
+                <disk>s3_cache</disk>
+                <prefer_not_to_merge>false</prefer_not_to_merge>
+              </s3>
+            </volumes>
+            <move_factor>0.12</move_factor>
+          </default>
+          <s3_main>
+            <volumes>
+              <main>
+                <disk>s3_cache</disk>
+              </main>
+            </volumes>
+          </s3_main>
+        </policies>
+      </storage_configuration>
+      {{- end }}
 
       <!-- Prometheus metrics -->
       <prometheus>
@@ -140,8 +208,8 @@ data:
         <default>
           <async_insert>1</async_insert>
           <wait_for_async_insert>1</wait_for_async_insert>
-          <async_insert_busy_timeout_ms>1000</async_insert_busy_timeout_ms>
-          <async_insert_max_data_size>10000000</async_insert_max_data_size>
+          <async_insert_busy_timeout_ms>20000</async_insert_busy_timeout_ms>
+          <async_insert_max_data_size>67108864</async_insert_max_data_size>
         </default>
       </profiles>
     </clickhouse>

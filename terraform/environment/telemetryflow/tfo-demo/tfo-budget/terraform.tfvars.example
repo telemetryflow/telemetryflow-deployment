@@ -8,9 +8,9 @@
 # --------------------------------------------------------------------------
 #  AWS Account / Region
 # --------------------------------------------------------------------------
-aws_region                      = "{AWS_DEFAULT_REGION}"
-aws_account_id_destination      = "{AWS_ACCOUNT_ID}"
-aws_account_profile_destination = "{AWS_ACCOUNT_ID}_AdministratorAccess"
+aws_region                      = "ap-southeast-1"
+aws_account_id_destination      = "112233445566"
+aws_account_profile_destination = "112233445566_AdministratorAccess"
 
 # --------------------------------------------------------------------------
 #  Tags

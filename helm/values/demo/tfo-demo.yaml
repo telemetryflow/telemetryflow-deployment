@@ -29,7 +29,7 @@ imagePullSecrets:
   ecr:
     enabled: true
     name: telemetryflow-ecr-secret
-    registry: "{AWS_ACCOUNT_ID}.dkr.ecr.{AWS_DEFAULT_REGION}.amazonaws.com"
+    registry: "112233445566.dkr.ecr.ap-southeast-1.amazonaws.com"
     username: "AWS"
     # password: injected via --set at deploy time (do NOT commit a token)
 
@@ -78,10 +78,12 @@ tfoAgent:
   resources:
     requests:
       cpu: "50m"
-      memory: "128Mi"
+      memory: "192Mi"
     limits:
       cpu: "200m"
-      memory: "256Mi"
+      # 256Mi OOMKilled the DaemonSet pod on busy nodes (100+ log tailers +
+      # all collectors + buffer_retry on collector 500s). 512Mi for headroom.
+      memory: "512Mi"
 
   # Remove BPF/PERFMON caps — not required without eBPF receiver
   containerSecurityContext:
@@ -143,8 +145,8 @@ tfoAgent:
             # - kube-system
             # - kube-public
             # - kube-node-lease
-          apiserver_metrics: false # demo profile — full OTEL: true
-          coredns_metrics: false # demo profile — full OTEL: true
+          apiserver_metrics: true # enabled: populate API Server monitoring page (apiserver_* → prometheus_metrics)
+          coredns_metrics: true # enabled: populate CoreDNS monitoring page (coredns_* → prometheus_metrics)
           coredns_service: "" # Auto-discover via pod labels (RKE2: app.kubernetes.io/name=rke2-coredns)
           container_extended_metrics: true
           pv_io_stats: true
@@ -163,11 +165,16 @@ tfoCollector:
 
   resources:
     requests:
+      # Requests unchanged (CPU-tight nodes) — only the limits grow.
       cpu: "100m"
       memory: "256Mi"
     limits:
-      cpu: "500m"
-      memory: "1Gi"
+      # 1Gi tripped the memory_limiter (soft-limit 80% = 819Mi) at ~900Mi steady
+      # state → the collector refused OTLP metrics/logs/traces with 500 "data
+      # refused due to high memory usage", starving the metrics/logs/traces
+      # pipelines. 2Gi gives the limiter real headroom (80% = 1.6Gi).
+      cpu: "1"
+      memory: "2Gi"
 
   persistence:
     enabled: true
@@ -266,7 +273,7 @@ tfoCollector:
           enabled: true
           num_consumers: 4   # staging: 4 consumers sufficient; 10 overwhelms single-replica backend
           queue_size: 5000
-      prometheusremotewrite/tfo:
+      prometheus_remote_write/tfo:
         endpoint: "http://tfo-backend.observability.svc.cluster.local:3100/v2/prometheus/write"
         timeout: 30s
         tls:
@@ -349,7 +356,7 @@ tfoBackend:
   replicas: 1
 
   image:
-    repository: "{AWS_ACCOUNT_ID}.dkr.ecr.{AWS_DEFAULT_REGION}.amazonaws.com/telemetryflow/telemetryflow-platform"
+    repository: 112233445566.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-platform
     tag: "latest"
     pullPolicy: Always
 
@@ -380,8 +387,9 @@ tfoBackend:
       nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
       nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
       nginx.ingress.kubernetes.io/websocket-services: "tfo-backend"
-      nginx.ingress.kubernetes.io/enable-cors: "true"
-      nginx.ingress.kubernetes.io/cors-allow-origin: "*"
+      # CORS handled solely by the app (CORS_ORIGIN) — ingress-level CORS
+      # duplicates Access-Control-Allow-Origin and browsers reject the
+      # duplicated header (Spectrio prod incident 2026-10-13).
     hosts:
       - host: api-demo.telemetryflow.id
         paths:
@@ -408,18 +416,26 @@ tfoBackend:
     LOGGER_TYPE: "winston"
     LOG_PRETTY_PRINT: "false"
     LOG_FILE_ENABLED: "false"
-    CORS_ORIGIN: "*"
-    # RUM ingestion kill-switch (off by default in the app; enabled here)
+    # Real UI origins only — "*" with credentials reflects ARBITRARY origins
+    # (probe 2026-10-13: evil.example was echoed + allow-credentials). Add
+    # extra origins comma-separated when more UIs consume this API.
+    CORS_ORIGIN: "https://platform-demo.telemetryflow.id"
+
+    # ── RUM (Real User Monitoring) ───────────────────────────────────────────────
+    # Master kill-switch: without this the backend returns 503 on every
+    # POST /v1/rum/* and no browser RUM data is ingested (RUM page shows 0).
+    # RUM beacons POST straight to tfo-backend on this api host (ingress path:/);
+    # customer-origin CORS is owned per-app by the RUM guard (see main.ts /v1/rum).
     RUM_INGESTION_ENABLED: "true"
 
     # ── Service Identity (TelemetryFlow) ──────────────────────────────────────────
     # Source: .env-telemetryflow [7] BACKEND — OPENTELEMETRY CONFIGURATION
     OTEL_SERVICE_NAME: "telemetryflow-platform"
     SERVICE_NAMESPACE: "telemetryflow"
-    SERVICE_VERSION: "2.4.4"
+    SERVICE_VERSION: "2.6.0"
     SERVICE_TEAM: "platform"
-    OTEL_ENABLED: "false"           # disabled — self-telemetry loop amplifies intra-cluster traffic in staging
-    OTEL_LOGS_ENABLED: "false"      # disabled — log export doubles traffic when OTEL_ENABLED=true
+    OTEL_ENABLED: "true"            # enabled for demo — platform emits its own telemetry
+    OTEL_LOGS_ENABLED: "false"      # log export stays off — halves self-telemetry traffic
     OTEL_EXPORTER_OTLP_ENDPOINT: "http://tfo-collector.observability.svc.cluster.local:4318"
     OTEL_COLLECTOR_ENDPOINT: "http://tfo-collector.observability.svc.cluster.local:4318"
     TELEMETRYFLOW_BACKEND_OTLP_ENDPOINT: "http://tfo-backend.observability.svc.cluster.local:3100"
@@ -444,6 +460,7 @@ tfoBackend:
     CLICKHOUSE_PORT: "8123"
     CLICKHOUSE_DB: "telemetryflow_db"
     CLICKHOUSE_USER: "tfo_admin"
+    CLICKHOUSE_ROLLUP_TTL_DAYS: "7"
     # Source: .env-telemetryflow [6] LOGGING — ClickHouse log transport
     CLICKHOUSE_LOGS_ENABLED: "false"
     CLICKHOUSE_LOGS_TABLE: "logs"
@@ -484,7 +501,11 @@ tfoBackend:
 
     # ── Valkey memory ceilings (mirror cache/queue config.maxmemory) ────────────
     VALKEY_MAX_MEMORY: "512mb"
-    QUEUE_VALKEY_MAX_MEMORY: "512mb"
+    QUEUE_VALKEY_MAX_MEMORY: "1gb"      # matches the queue-valkey server (1gb/noeviction)
+    # Queue memory backstops sized for the 1gb queue-valkey (~0.4-0.8 MB/job):
+    # DLQ 500 (~0.2 GB) + telemetry waiting 600 (~0.48 GB) stays under 1gb.
+    QUEUE_DLQ_MAX_JOBS: "500"
+    QUEUE_TELEMETRY_MAX_WAITING: "600"
 
     # ── Queue rate limits (jobs/sec) ────────────────────────────────────────────
     QUEUE_OTLP_RATE_LIMIT: "200"
@@ -504,10 +525,10 @@ tfoBackend:
 
     # ── DB Monitoring ───────────────────────────────────────────────────────────
     DB_MONITORING_ALLOW_INTERNAL_HOSTS: "true"
-    # allowlist of internal DB hosts for connection-tests; preferred over legacy
+    # Allowlist of internal DB hosts for connection-tests; preferred over legacy
     # DB_MONITORING_ALLOW_INTERNAL_HOSTS; metadata IPs always blocked.
     DB_MONITORING_ALLOWED_INTERNAL_HOSTS: ""
-    # optional per-org anomaly-detection-rule cap; unset = 100
+    # optional per-org anomaly-detection-rule cap (scheduler DoS guard); unset = 100.
     AI_INTEL_MAX_DETECTION_RULES_PER_ORG: ""
 
     # ── reCAPTCHA ────────────────────────────────────────────────────────────────
@@ -575,7 +596,11 @@ tfoBackend:
 
     # ── SMTP (TelemetryFlow sender) ───────────────────────────────────────────────
     # Source: .env-telemetryflow [17] SMTP
-    SMTP_ENABLED: "true"
+    # DISABLED on demo: smtp.telemetryflow.id does not resolve here, and an enabled
+    # SMTP with an unreachable host stalled the login path (AuthService login-notification
+    # email). EmailService.send() short-circuits with [EMAIL MOCK] when disabled.
+    # Re-enable only with a real, reachable SMTP host.
+    SMTP_ENABLED: "false"
     SMTP_HOST: "smtp.telemetryflow.id"
     SMTP_PORT: "587"
     SMTP_SECURE: "true"
@@ -586,11 +611,24 @@ tfoBackend:
     APP_URL: "https://platform-demo.telemetryflow.id"
 
     # ── Telemetry Retention ────────────────────────────────────────────────────
+    # RAW ClickHouse TTL (metrics/logs/traces/QAN). demo = 3 days HOT on local gp3.
+    # Changing this re-applies only on fresh migrate — run
+    # scripts/apply-clickhouse-retention.sh to ALTER a live table.
+    TELEMETRY_RETENTION_DAYS: "3"
+    # Tier (archive) RAW parts to the ClickHouse `s3` volume after the hot window
+    # instead of deleting them → TTL ... TO VOLUME 's3'. Requires the storage policy
+    # to define an `s3` volume (clickhouse.config.s3.enabled: true below). demo = true;
+    # staging/prod leave this unset (plain DELETE) until their S3 bucket exists.
+    CLICKHOUSE_S3_TIER_ENABLED: "true"
+    # Total lifetime (days from ingest) before parts are PERMANENTLY deleted from the
+    # S3 archive. Only applies when tiering is on. Lifecycle: 3d hot on local gp3 →
+    # ~12d archived in S3 → deleted at 15d. Must be > TELEMETRY_RETENTION_DAYS.
+    TELEMETRY_ARCHIVE_RETENTION_DAYS: "15"
+    # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
+    RETENTION_ARCHIVE_ALLOWED_BUCKETS: ""
     TELEMETRY_METRICS_RETENTION_DAYS: "15"
     TELEMETRY_LOGS_RETENTION_DAYS: "15"
     TELEMETRY_TRACES_RETENTION_DAYS: "15"
-    # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
-    RETENTION_ARCHIVE_ALLOWED_BUCKETS: ""
     TELEMETRY_AGGREGATION_ENABLED: "true"
     TELEMETRY_AGGREGATION_INTERVALS: "1m,5m,15m,1h,1d"
     TELEMETRY_BATCH_SIZE: "2000"
@@ -621,10 +659,10 @@ tfoBackend:
 
   initContainers:
     runMigrations:
-      image: "telemetryflow/telemetryflow-platform:latest"
+      image: "112233445566.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-platform:latest"
     runSeeds:
       enabled: true # Populate demo users, workspace, sample telemetry
-      image: "telemetryflow/telemetryflow-platform:latest"
+      image: "112233445566.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-platform:latest"
 
   livenessProbe:
     httpGet:
@@ -687,7 +725,7 @@ tfoViz:
   replicas: 1  # reduced from 2 — single replica sufficient for staging/demo
 
   image:
-    repository: "{AWS_ACCOUNT_ID}.dkr.ecr.{AWS_DEFAULT_REGION}.amazonaws.com/telemetryflow/telemetryflow-viz"
+    repository: 112233445566.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-viz
     tag: "latest"
     pullPolicy: Always
 
@@ -717,7 +755,7 @@ tfoViz:
       nginx.ingress.kubernetes.io/proxy-connect-timeout: "30"
       nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
       nginx.ingress.kubernetes.io/proxy-send-timeout: "1800"
-      nginx.ingress.kubernetes.io/enable-cors: "true"
+      # (CORS via app only — see backend ingress note)
     hosts:
       - host: platform-demo.telemetryflow.id
         paths:
@@ -733,6 +771,16 @@ tfoViz:
         server_name _;
         root /usr/share/nginx/html;
         index index.html;
+
+        # Large JWTs (admin/super-admin carry many RBAC permissions) can push
+        # the Authorization: Bearer header past nginx's default 8k buffer,
+        # making nginx return 400 BEFORE proxying to the backend (empty backend
+        # logs; every /api route fails identically). Raise request + upstream
+        # header buffers so large bearer tokens fit.
+        large_client_header_buffers 4 32k;
+        proxy_buffer_size 16k;
+        proxy_buffers 8 16k;
+        proxy_busy_buffers_size 32k;
 
         location /api/ {
           proxy_pass http://tfo-backend.observability.svc.cluster.local:3100/api/;
@@ -805,6 +853,15 @@ tfoViz:
     TELEMETRYFLOW_WS_URL: ""
     TELEMETRYFLOW_OTLP_ENDPOINT: ""
     TELEMETRYFLOW_BASE_URL: "/"
+    # ── Appearance Defaults (browser-exposed via runtime-config.js; SAFE, never secret) ──
+    # Initial defaults only — a user's saved choice + in-app Settings → Appearance win.
+    # Values here are the TFO defaults; empty/invalid falls back to the same.
+    TELEMETRYFLOW_THEME_MODE: "light"                 # dark | light | system
+    TELEMETRYFLOW_COLOR_THEME: "one-dark-pro"         # one-dark-pro|one|monokai|one-monokai|github|dracula|night-owl|atom
+    TELEMETRYFLOW_COLOR_THEME_DARK: "one-dark-pro"    # palette for DARK mode (One Dark Pro)
+    TELEMETRYFLOW_COLOR_THEME_LIGHT: "one-dark-pro"   # palette for LIGHT mode (One Light Pro)
+    TELEMETRYFLOW_STAT_CARD_THEME: "hero-number"      # default|classic|header-bar|overline|icon-tile|glass|spectrum-edge|telemetry-hud|gradient-header|minimal-framed|status-rail|hero-number
+    TELEMETRYFLOW_STAT_CARD_GRAPH: "none"             # none | line | bar | donut
 
     # ── Logo & Assets ─────────────────────────────────────────────────────────
     # NOTE: logo overrides must be an http(s):// URL or a /assets/ public path.
@@ -830,6 +887,7 @@ tfoViz:
     # ── Caching & Refresh ─────────────────────────────────────────────────────
     TELEMETRYFLOW_USE_MOCK: "false"
     TELEMETRYFLOW_REFRESH_INTERVAL: "5000"
+    TELEMETRYFLOW_PLAYGROUND_RUN_TIMEOUT: "300000"
     TELEMETRYFLOW_ENABLE_CACHE: "true"
     TELEMETRYFLOW_CACHE_TTL: "300000"
 
@@ -1091,15 +1149,22 @@ clickhouse:
 
   resources:
     requests:
+      # Keep requests unchanged so the StatefulSet pod still schedules on the
+      # (CPU-tight) worker nodes — only the limits are raised for headroom.
       cpu: "500m"
       memory: "2Gi"
     limits:
-      cpu: "1500m"
-      memory: "4Gi"
+      # CH sat pinned at ~97% CPU (1452m/1500m), which is what pushed the
+      # metric-name/label DISTINCT queries past their timeout under load. Raise
+      # the ceilings (not requests) so CH can burst on CPU + memory when needed.
+      cpu: "2500m"
+      memory: "6Gi"
 
   persistence:
     enabled: true
-    size: 50Gi
+    # Sized to retention: demo = 3 days. 3×~11 GB/day (zstd) = 33 GB + 10Gi s3_cache
+    # + ~30% merge/move_factor headroom → ~61 GB → 100Gi. S3 = overflow + archive only.
+    size: 100Gi
     storageClass: ""
 
   auth:
@@ -1130,11 +1195,33 @@ clickhouse:
       parts_to_delay_insert: 50
       parts_to_throw_insert: 100
       max_parts_in_total: 100000
+      # Part < 100 MB disimpan compact (1 file) → jauh lebih sedikit objek S3
+      min_bytes_for_wide_part: "104857600"
 
     compression:
+      # zstd dari byte pertama → semua part terkompresi (~4-6x pada telemetry).
+      # lz4 cepat utk part panas kecil; zstd(3) utk part besar yg menuju S3.
       - method: "lz4"
-        min_part_size: "1000000000"
-        min_part_size_ratio: "0.01"
+        min_part_size: "0"
+        min_part_size_ratio: "0"
+      - method: "zstd"
+        level: 3
+        min_part_size: "67108864"
+        min_part_size_ratio: "0.0"
+
+    # S3 as source-of-truth part storage (bulk data in S3; local disk = metadata
+    # + bounded cache only). Credentials via the node IAM instance role — the
+    # EC2 instance profile MUST allow s3:{Get,Put,List,DeleteObject} on the bucket
+    # (and s3:ListBucket on the bucket itself). No keys in config.
+    s3:
+      enabled: true
+      bucket: "tfo-observability-112233445566-ap-southeast-1-an"
+      # Virtual-hosted-style endpoint + key prefix for CH parts.
+      endpoint: "https://tfo-observability-112233445566-ap-southeast-1-an.s3.ap-southeast-1.amazonaws.com/clickhouse/"
+      region: "ap-southeast-1"
+      # Local read/write cache ceiling (lives on the gp3 PVC). Keep well under the
+      # PVC size so metadata + cache never refill the disk.
+      cacheMaxSize: "10Gi"
 
   podDisruptionBudget:
     enabled: false
@@ -1196,19 +1283,19 @@ secrets:
       # Database
       POSTGRES_PASSWORD: "<CHANGE_ME>"
       CLICKHOUSE_PASSWORD: "<CHANGE_ME>"
-      REDIS_PASSWORD: "<CHANGE_ME>"
+      REDIS_PASSWORD: ""
       # JWT Secrets — source: .env-telemetryflow [16]
       JWT_SECRET: "<CHANGE_ME>"
       JWT_REFRESH_SECRET: "<CHANGE_ME>"
       SESSION_SECRET: "<CHANGE_ME>"
       # Encryption Keys — source: .env-telemetryflow
       ENCRYPTION_KEY: "<CHANGE_ME>"
-      # optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY
-      API_KEY_HASH_SECRET: ""
       MFA_ENCRYPTION_KEY: "<CHANGE_ME>"
       LLM_ENCRYPTION_KEY: "<CHANGE_ME>"
       # REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
-      ITSM_ENCRYPTION_KEY: "<CHANGE_ME>"
+      ITSM_ENCRYPTION_KEY: "CHANGE_ME_run_openssl_rand_hex_32_for_itsm_key"
+      # Optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY.
+      API_KEY_HASH_SECRET: ""
       AUTH0_CLIENT_SECRET: ""
 
   tfoAgent:
@@ -1217,6 +1304,11 @@ secrets:
       # Agent API Keys — source: .env-telemetryflow [4] AUTHENTICATION & SSO
       TELEMETRYFLOW_API_KEY_ID: "<CHANGE_ME>"
       TELEMETRYFLOW_API_KEY_SECRET: "<CHANGE_ME>"
+      # DB Monitoring / QAN collector credentials — consumed by the agent config
+      # (collectors.postgresql/clickhouse instances via ${TFO_AGENT_PG_PASSWORD} /
+      # ${TFO_AGENT_CH_PASSWORD}). Must match the postgresql/clickhouse passwords.
+      TFO_AGENT_PG_PASSWORD: "<CHANGE_ME>"
+      TFO_AGENT_CH_PASSWORD: "<CHANGE_ME>"
 
   redis:
     name: tfo-redis-secret

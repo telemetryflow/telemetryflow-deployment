@@ -64,11 +64,11 @@ tfoAgent:
   name: tfo-agent
   image:
     repository: telemetryflow/telemetryflow-agent
-    # 1.3.1 has a memory leak + busy retry loop (buffer_retry_sink) — agents
-    # OOMKilled every ~8-15 min even with 512Mi limits. See
-    # docs/rca/RCA-20260828-001-tfo-agent-1.3.1-instability.md. Keep 1.2.1
-    # until the regression is fixed upstream.
-    tag: "1.3.2"
+    # Historical: 1.3.1 had a memory leak + busy retry loop (buffer_retry_sink)
+    # — agents OOMKilled every ~8-15 min even at 512Mi limits. See
+    # docs/rca/RCA-20260828-001-tfo-agent-1.3.1-instability.md. Resolved
+    # upstream; pinned to the current release below.
+    tag: "1.3.7"
     pullPolicy: Always
 
   # -- Endpoint configuration
@@ -523,41 +523,6 @@ tfoAgent:
         enabled: false
         port: 9091
 
-    # Built-in Prometheus /metrics server (used for liveness/readiness probes)
-    prometheus_server:
-      enabled: true
-      port: 8888
-      path: /metrics
-
-    # Agent HTTP API server — real-time K8s queries (pod log streaming)
-    # Exposed only on the K8s collector Deployment (not DaemonSet).
-    agent_api:
-      enabled: true
-      port: 8889
-
-
-    exporter:
-      otlp:
-        enabled: true
-        batch_size: 100
-        flush_interval: 10s
-        compression: gzip
-        endpoint_version: v2
-        metrics:
-          enabled: true
-          endpoint: "http://tfo-collector:4318/v2/metrics"
-        traces:
-          enabled: true
-          endpoint: "http://tfo-collector:4318/v2/traces"
-        logs:
-          enabled: true
-          endpoint: "http://tfo-collector:4318/v2/logs"
-
-    # QAN (Query Analytics) — separate data path from OTLP metrics.
-    # Collects per-query analytics from PostgreSQL (pg_stat_statements),
-    # MySQL (performance_schema), MongoDB (system.profile).
-    # Disabled by default — enable when DB collectors with instances are configured.
-    # QAN collectors auto-reuse the DB instances defined under collectors.* above.
       # ── QAN self-monitoring collectors ─────────────────────────────────────────
       # PostgreSQL (pg_stat_statements) and ClickHouse (system.query_log) query
       # analytics for the platform's OWN databases. The postgresql statefulset
@@ -604,7 +569,41 @@ tfoAgent:
               env: "${ENVIRONMENT}"
               role: "primary"
 
+    # Built-in Prometheus /metrics server (used for liveness/readiness probes)
+    prometheus_server:
+      enabled: true
+      port: 8888
+      path: /metrics
 
+    # Agent HTTP API server — real-time K8s queries (pod log streaming)
+    # Exposed only on the K8s collector Deployment (not DaemonSet).
+    agent_api:
+      enabled: true
+      port: 8889
+
+
+    exporter:
+      otlp:
+        enabled: true
+        batch_size: 100
+        flush_interval: 10s
+        compression: gzip
+        endpoint_version: v2
+        metrics:
+          enabled: true
+          endpoint: "http://tfo-collector:4318/v2/metrics"
+        traces:
+          enabled: true
+          endpoint: "http://tfo-collector:4318/v2/traces"
+        logs:
+          enabled: true
+          endpoint: "http://tfo-collector:4318/v2/logs"
+
+    # QAN (Query Analytics) — separate data path from OTLP metrics.
+    # Collects per-query analytics from PostgreSQL (pg_stat_statements),
+    # MySQL (performance_schema), MongoDB (system.profile).
+    # Disabled by default — enable when DB collectors with instances are configured.
+    # QAN collectors auto-reuse the DB instances defined under collectors.* above.
     qan:
       enabled: true
       interval: 60s
@@ -612,6 +611,7 @@ tfoAgent:
       # stays inactive even with collectors.postgresql.instances defined.
       collectors:
         postgresql: true
+        clickhouse: true
       # TFO Platform QAN API — reachable via in-cluster service DNS
       endpoint: "http://tfo-backend:3100"
       api_key_id: "${TELEMETRYFLOW_API_KEY_ID}"
@@ -896,10 +896,10 @@ secrets:
       # REQUIRED: Must match a valid API key created in TFO Platform > API Keys.
       # Format: tfk_ followed by 32-64 alphanumeric chars (e.g. tfk_abc123...)
       # Generate key ID: echo "tfk_$(openssl rand -hex 24)"
-      TELEMETRYFLOW_API_KEY_ID: ""
+      TELEMETRYFLOW_API_KEY_ID: "changeme-api-key-id"
       # Format: tfs_ followed by 32-64 alphanumeric chars (e.g. tfs_xyz789...)
       # Generate key secret: echo "tfs_$(openssl rand -hex 32)"
-      TELEMETRYFLOW_API_KEY_SECRET: ""
+      TELEMETRYFLOW_API_KEY_SECRET: "changeme-api-key-secret"
 
 ##############################################################################
 # Platform endpoint references (read-only)

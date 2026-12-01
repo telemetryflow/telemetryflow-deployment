@@ -159,9 +159,9 @@
       - ecr
       - get-login-password
       - --region
-      - "{{ ecr_region | default('{AWS_DEFAULT_REGION}') }}"
+      - "{{ ecr_region | default('ap-southeast-1') }}"
       - --profile
-      - "{{ ecr_profile | default('{AWS_ACCOUNT_ID}_AdministratorAccess') }}"
+      - "{{ ecr_profile | default('112233445566_AdministratorAccess') }}"
   delegate_to: localhost
   become: false
   run_once: true

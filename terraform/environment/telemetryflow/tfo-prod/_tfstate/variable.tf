@@ -20,7 +20,7 @@
 variable "aws_region" {
   description = "The AWS region to deploy tfstate"
   type        = string
-  default     = "{AWS_DEFAULT_REGION}"
+  default     = "ap-southeast-1"
 }
 
 variable "aws_account_id_destination" {
@@ -81,13 +81,13 @@ variable "department" {
 variable "tfstate_bucket" {
   description = "Name of bucket to store tfstate"
   type        = string
-  default     = "tfo-tf-state-112233445566-{AWS_DEFAULT_REGION}"
+  default     = "tfo-tf-state-112233445566-ap-southeast-1"
 }
 
 variable "tfstate_dynamodb_table" {
   description = "Name of dynamodb table to store tfstate lock"
   type        = string
-  default     = "tfo-ddb-tf-state-112233445566-{AWS_DEFAULT_REGION}"
+  default     = "tfo-ddb-tf-state-112233445566-ap-southeast-1"
 }
 
 variable "tfstate_path" {

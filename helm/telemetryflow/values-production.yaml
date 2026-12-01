@@ -1,0 +1,426 @@
+##############################################################################
+# TelemetryFlow Helm Values — PRODUCTION OVERRIDE
+#
+# PURPOSE
+# -------
+# Overrides values.yaml for production. Unlike staging (which hardcodes AZ),
+# production uses podAffinity to co-locate backend with its stateful services
+# without pinning to a specific AZ — allowing the scheduler to choose the best
+# AZ based on where stateful pods land, while enforcing co-location within it.
+#
+# USAGE
+# -----
+#   helm upgrade --install tfo-platform . \
+#     -f values.yaml \
+#     -f values-production.yaml \
+#     -n observability
+#
+# STRATEGY
+# --------
+# - podAffinity (preferred): backend follows postgresql/redis/collector into same AZ
+# - topologySpreadConstraints: distribute replicas across AZs for HA
+# - PodDisruptionBudgets: maintain availability during rolling updates
+# - Redis replication: ENABLED for durability (master + 1 replica, same AZ preferred)
+# - NATS cluster: ENABLED with 3 nodes for quorum
+# - OTEL self-telemetry: enabled but rate-limited
+##############################################################################
+
+global:
+  environment: production
+  clusterName: telemetryflow-prod
+  targetZone: ap-southeast-1
+
+##############################################################################
+# TFO Backend — HA with AZ-aware co-location
+#
+# Strategy: prefer to land in the same AZ as postgresql/redis/collector.
+# topologySpreadConstraints ensures replicas spread across AZs for HA,
+# but podAffinity pulls each replica toward the AZ where stateful services live.
+##############################################################################
+tfoBackend:
+  replicas: 2
+
+  # -- Prefer same AZ as stateful dependencies.
+  # This is the key fix: without affinity, the scheduler places backend wherever
+  # capacity exists, potentially splitting it from postgresql/redis across AZs.
+  affinity:
+    podAffinity:
+      # PREFERRED (not required) — allows placement even if no matching pod found.
+      # Use requiredDuringScheduling only if you have dedicated stateful nodes.
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/name
+                  operator: In
+                  values:
+                    - postgresql
+            topologyKey: topology.kubernetes.io/zone
+        - weight: 80
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/name
+                  operator: In
+                  values:
+                    - redis
+                    - tfo-collector
+            topologyKey: topology.kubernetes.io/zone
+    # -- Anti-affinity: spread backend replicas across nodes (not AZs) for node failure HA.
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/name
+                  operator: In
+                  values:
+                    - tfo-backend
+            topologyKey: kubernetes.io/hostname
+
+  # -- Spread replicas across AZs so a single AZ outage doesn't kill all backends.
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway   # soft — don't block if only 1 AZ available
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: tfo-backend
+
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "2"
+      memory: "2Gi"
+
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+
+  env:
+    NODE_ENV: production
+    DB_MONITORING_ALLOW_INTERNAL_HOSTS: "true"
+    # Allowlist of internal DB hosts for connection-tests; preferred over legacy
+    # DB_MONITORING_ALLOW_INTERNAL_HOSTS; metadata IPs always blocked.
+    DB_MONITORING_ALLOWED_INTERNAL_HOSTS: ""
+    # optional per-org anomaly-detection-rule cap (scheduler DoS guard); unset = 100.
+    AI_INTEL_MAX_DETECTION_RULES_PER_ORG: ""
+    # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
+    RETENTION_ARCHIVE_ALLOWED_BUCKETS: ""
+    # OTEL enabled in production but rate-controlled via collector sampling
+    OTEL_ENABLED: "true"
+    OTEL_LOGS_ENABLED: "false"   # disable log export — too high volume in prod
+    TELEMETRY_REALTIME_TYPES: "metrics,alerts"
+    # Production flush intervals (balanced between latency and cost)
+    CLICKHOUSE_FLUSH_INTERVAL: "5000"
+    TELEMETRY_FLUSH_INTERVAL: "10000"
+    # ClickHouse ingestion tuning (async_insert)
+    CH_ASYNC_INSERT: "1"
+    CH_WAIT_FOR_ASYNC_INSERT: "1"
+    CH_ASYNC_BUSY_TIMEOUT_MS: "1000"
+    CH_ASYNC_MAX_DATA_SIZE: "10000000"
+    # Production queue concurrency
+    QUEUE_OTLP_CONCURRENCY: "20"
+    QUEUE_TELEMETRY_CONCURRENCY: "10"
+    QUEUE_ALERTS_CONCURRENCY: "5"
+    QUEUE_NOTIFICATIONS_CONCURRENCY: "3"
+    QUEUE_OTLP_RATE_LIMIT: "1000"
+    # BullMQ dead-letter queue (park jobs that exhaust retries for inspection/replay)
+    QUEUE_DLQ_ENABLED: "true"
+    # Disable pretty-print logging (reduces log payload size)
+    LOG_LEVEL: "warn"
+    LOG_PRETTY_PRINT: "false"
+
+##############################################################################
+# TFO Collector — Co-locate with backend, HA across AZs
+##############################################################################
+tfoCollector:
+  replicas: 2
+
+  affinity:
+    podAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/name
+                  operator: In
+                  values:
+                    - tfo-backend
+            topologyKey: topology.kubernetes.io/zone
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/name
+                  operator: In
+                  values:
+                    - tfo-collector
+            topologyKey: kubernetes.io/hostname
+
+##############################################################################
+# TFO Viz — 2 replicas, spread across AZs for HA
+##############################################################################
+tfoViz:
+  replicas: 2
+
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: tfo-viz
+
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      cpu: "500m"
+      memory: "256Mi"
+
+##############################################################################
+# BullMQ (Redis) — Replication ENABLED, co-locate master with backend
+#
+# In production, Redis replication provides durability and read scaling.
+# Key fix: use podAffinity to keep master in the same AZ as backend,
+# and replica in a different AZ for HA — but cost-aware (replica reads
+# can be local if app uses READONLY commands).
+##############################################################################
+bullmq:
+  redis:
+    architecture: "replication"
+
+    master:
+      replicas: 1
+      # Co-locate master with backend to avoid cross-AZ write traffic.
+      affinity:
+        podAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app.kubernetes.io/name
+                      operator: In
+                      values:
+                        - tfo-backend
+                topologyKey: topology.kubernetes.io/zone
+      resources:
+        requests:
+          cpu: "500m"
+          memory: "1Gi"
+        limits:
+          cpu: "2"
+          memory: "4Gi"
+
+    replica:
+      # 1 replica for HA. Prefer different AZ than master for zone-failure resilience.
+      # NOTE: BullMQ writes go to master only — replica is for failover, not reads.
+      # Cross-AZ replication cost is acceptable in production for durability.
+      replicas: 1
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app.kubernetes.io/component
+                      operator: In
+                      values:
+                        - redis-master
+                topologyKey: topology.kubernetes.io/zone
+      resources:
+        requests:
+          cpu: "250m"
+          memory: "512Mi"
+        limits:
+          cpu: "1"
+          memory: "2Gi"
+
+  queues:
+    otlpIngestion:
+      workers: 10
+      concurrency: 5
+      rateLimit:
+        max: 1000
+        duration: 1000
+
+##############################################################################
+# Cache Redis — Co-locate with backend (same AZ = free cache hits)
+##############################################################################
+cacheRedis:
+  affinity:
+    podAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/name
+                  operator: In
+                  values:
+                    - tfo-backend
+            topologyKey: topology.kubernetes.io/zone
+
+  config:
+    maxmemory: "1gb"
+    maxmemory-policy: "allkeys-lru"
+
+##############################################################################
+# queueValkey — BullMQ backing store (noeviction). Prod gets 2gb headroom
+# for sustained ingest volume (dev/staging use 1gb from values.yaml base).
+##############################################################################
+queueValkey:
+  config:
+    maxmemory: "2gb"
+
+##############################################################################
+# NATS — 3-node cluster for quorum, spread across AZs
+#
+# 3 nodes = odd quorum, tolerates 1 AZ failure. Use topologySpreadConstraints
+# to distribute across 3 AZs. Cross-AZ gossip is unavoidable at 3 nodes,
+# but volume is low (small protocol messages) vs. the HA benefit.
+##############################################################################
+nats:
+  replicas: 3
+
+  config:
+    cluster:
+      enabled: true
+      name: "tfo-nats-cluster"
+      replicas: 3
+    jetstream:
+      enabled: true
+      memoryStore:
+        maxSize: "512Mi"
+      fileStore:
+        maxSize: "5Gi"
+
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: DoNotSchedule
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/name: nats
+
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 2   # quorum requires 2 of 3
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "2Gi"
+
+##############################################################################
+# PostgreSQL — Primary co-located with backend, read replica in different AZ
+##############################################################################
+postgresql:
+  primary:
+    replicas: 1
+    # Primary should be in the same AZ as backend to avoid cross-AZ write traffic.
+    affinity:
+      podAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                  - key: app.kubernetes.io/name
+                    operator: In
+                    values:
+                      - tfo-backend
+              topologyKey: topology.kubernetes.io/zone
+    resources:
+      requests:
+        cpu: "1"
+        memory: "2Gi"
+      limits:
+        cpu: "4"
+        memory: "8Gi"
+    persistence:
+      size: 100Gi
+
+  readReplicas:
+    # 1 read replica in a different AZ for HA and read scaling.
+    # Cross-AZ replication is expected and acceptable here.
+    replicas: 1
+    affinity:
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                  - key: app.kubernetes.io/component
+                    operator: In
+                    values:
+                      - primary
+              topologyKey: topology.kubernetes.io/zone
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "1Gi"
+      limits:
+        cpu: "2"
+        memory: "4Gi"
+    persistence:
+      size: 100Gi
+
+##############################################################################
+# ClickHouse — Co-locate with backend, multi-shard for scale
+##############################################################################
+clickhouse:
+  cluster:
+    shards: 1
+    replicasPerShard: 1
+
+  # Co-locate ClickHouse with backend — analytics writes are high volume.
+  affinity:
+    podAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/name
+                  operator: In
+                  values:
+                    - tfo-backend
+            topologyKey: topology.kubernetes.io/zone
+
+  resources:
+    requests:
+      cpu: "1"
+      memory: "4Gi"
+    limits:
+      cpu: "4"
+      memory: "16Gi"
+
+  persistence:
+    size: 500Gi

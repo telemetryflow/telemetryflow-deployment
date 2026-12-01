@@ -11,11 +11,10 @@
 # --------------------------------------------------------------------------
 terraform {
   backend "s3" {
-    region         = "{AWS_DEFAULT_REGION}"
-    profile        = "{AWS_ACCOUNT_ID}_AdministratorAccess"
-    bucket         = "tfo-tf-state-{AWS_ACCOUNT_ID}-{AWS_DEFAULT_REGION}"
-    dynamodb_table = "tfo-ddb-tf-state-{AWS_ACCOUNT_ID}-{AWS_DEFAULT_REGION}"
-    key            = "telemetryflow/{AWS_ACCOUNT_ID}/tfstate/terraform.tfstate"
+    region         = "ap-southeast-1"
+    bucket         = "tfo-tf-state-112233445566-ap-southeast-1"
+    dynamodb_table = "tfo-ddb-tf-state-112233445566-ap-southeast-1"
+    key            = "telemetryflow/112233445566/tfstate/terraform.tfstate"
     encrypt        = true
   }
 }

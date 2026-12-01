@@ -268,7 +268,7 @@ tfoCollector:
           enabled: true
           num_consumers: 10
           queue_size: 5000
-      prometheusremotewrite/tfo:
+      prometheus_remote_write/tfo:
         endpoint: "http://tfo-backend.observability.svc.cluster.local:3100/v2/prometheus/write"
         timeout: 30s
         tls:
@@ -393,8 +393,9 @@ tfoBackend:
       nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
       nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
       nginx.ingress.kubernetes.io/websocket-services: "tfo-backend"
-      nginx.ingress.kubernetes.io/enable-cors: "true"
-      nginx.ingress.kubernetes.io/cors-allow-origin: "https://platform.telemetryflow.id"
+      # CORS handled solely by the app (CORS_ORIGIN) — ingress-level CORS
+      # duplicates Access-Control-Allow-Origin and browsers reject the
+      # duplicated header (Spectrio prod incident 2026-10-13).
     hosts:
       - host: api.telemetryflow.id
         paths:
@@ -425,13 +426,18 @@ tfoBackend:
     LOG_PRETTY_PRINT: "false"  # compact JSON in production — reduces log payload size
     LOG_FILE_ENABLED: "false"
     CORS_ORIGIN: "https://platform.telemetryflow.id"
-    # RUM ingestion kill-switch (off by default in the app; enabled here)
+
+    # ── RUM (Real User Monitoring) ───────────────────────────────────────────────
+    # Master kill-switch: without this the backend returns 503 on every
+    # POST /v1/rum/* and no browser RUM data is ingested (RUM page shows 0).
+    # RUM beacons POST straight to tfo-backend on this api host (ingress path:/);
+    # customer-origin CORS is owned per-app by the RUM guard (see main.ts /v1/rum).
     RUM_INGESTION_ENABLED: "true"
 
     # ── Service Identity (TelemetryFlow) ──────────────────────────────────────────
     OTEL_SERVICE_NAME: "telemetryflow-platform"
     SERVICE_NAMESPACE: "telemetryflow"
-    SERVICE_VERSION: "1.4.2"
+    SERVICE_VERSION: "2.6.0"
     SERVICE_TEAM: "platform"
     OTEL_ENABLED: "true"
     OTEL_LOGS_ENABLED: "true"
@@ -500,6 +506,10 @@ tfoBackend:
     # ── Valkey memory ceilings (mirror cache/queue config.maxmemory) ────────────
     VALKEY_MAX_MEMORY: "2gb"
     QUEUE_VALKEY_MAX_MEMORY: "2gb"
+    # Queue memory backstops sized for the 2gb queue-valkey (~0.4-0.8 MB/job):
+    # DLQ 1000 (~0.5 GB) + telemetry waiting 1200 (~0.96 GB) stays under 2gb.
+    QUEUE_DLQ_MAX_JOBS: "1000"
+    QUEUE_TELEMETRY_MAX_WAITING: "1200"
 
     # ── Queue rate limits (jobs/sec) ────────────────────────────────────────────
     QUEUE_OTLP_RATE_LIMIT: "1000"
@@ -519,10 +529,10 @@ tfoBackend:
 
     # ── DB Monitoring ───────────────────────────────────────────────────────────
     DB_MONITORING_ALLOW_INTERNAL_HOSTS: "true"
-    # allowlist of internal DB hosts for connection-tests; preferred over legacy
+    # Allowlist of internal DB hosts for connection-tests; preferred over legacy
     # DB_MONITORING_ALLOW_INTERNAL_HOSTS; metadata IPs always blocked.
     DB_MONITORING_ALLOWED_INTERNAL_HOSTS: ""
-    # optional per-org anomaly-detection-rule cap; unset = 100
+    # optional per-org anomaly-detection-rule cap (scheduler DoS guard); unset = 100.
     AI_INTEL_MAX_DETECTION_RULES_PER_ORG: ""
 
     # ── reCAPTCHA ────────────────────────────────────────────────────────────────
@@ -601,11 +611,22 @@ tfoBackend:
     APP_URL: "https://platform.telemetryflow.id"
 
     # ── Telemetry Retention ────────────────────────────────────────────────────
+    # RAW ClickHouse TTL (metrics/logs/traces/QAN). prod = 14 days.
+    # S3 BUCKET lifecycle for prod = 30 days (>= CH retention; set via
+    # scripts/set-s3-lifecycle.sh EXPIRE_DAYS=30).
+    # Changing this re-applies only on fresh migrate — run
+    # scripts/apply-clickhouse-retention.sh to ALTER a live table.
+    TELEMETRY_RETENTION_DAYS: "14"
+    # Total lifetime before permanent delete from the S3 archive (days from ingest).
+    # Dormant until S3 tiering is enabled (clickhouse.config.s3.enabled + add
+    # CLICKHOUSE_S3_TIER_ENABLED: "true"); with tiering on → 14d hot local, then S3, then
+    # deleted at 90d. Must be > TELEMETRY_RETENTION_DAYS.
+    TELEMETRY_ARCHIVE_RETENTION_DAYS: "90"
+    # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
+    RETENTION_ARCHIVE_ALLOWED_BUCKETS: ""
     TELEMETRY_METRICS_RETENTION_DAYS: "365"
     TELEMETRY_LOGS_RETENTION_DAYS: "90"
     TELEMETRY_TRACES_RETENTION_DAYS: "30"
-    # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
-    RETENTION_ARCHIVE_ALLOWED_BUCKETS: ""
     TELEMETRY_AGGREGATION_ENABLED: "true"
     TELEMETRY_AGGREGATION_INTERVALS: "1m,5m,15m,1h,1d"
     TELEMETRY_BATCH_SIZE: "2000"
@@ -753,7 +774,7 @@ tfoViz:
       nginx.ingress.kubernetes.io/proxy-connect-timeout: "30"
       nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
       nginx.ingress.kubernetes.io/proxy-send-timeout: "1800"
-      nginx.ingress.kubernetes.io/enable-cors: "true"
+      # (CORS via app only — see backend ingress note)
     hosts:
       - host: platform.telemetryflow.id
         paths:
@@ -772,6 +793,16 @@ tfoViz:
         server_name _;
         root /usr/share/nginx/html;
         index index.html;
+
+        # Large JWTs (admin/super-admin carry many RBAC permissions) can push
+        # the Authorization: Bearer header past nginx's default 8k buffer,
+        # making nginx return 400 BEFORE proxying to the backend (empty backend
+        # logs; every /api route fails identically). Raise request + upstream
+        # header buffers so large bearer tokens fit.
+        large_client_header_buffers 4 32k;
+        proxy_buffer_size 16k;
+        proxy_buffers 8 16k;
+        proxy_busy_buffers_size 32k;
 
         location /api/ {
           proxy_pass http://tfo-backend.observability.svc.cluster.local:3100/api/;
@@ -841,6 +872,15 @@ tfoViz:
     TELEMETRYFLOW_WS_URL: "wss://api.telemetryflow.id/ws"
     TELEMETRYFLOW_OTLP_ENDPOINT: "https://api.telemetryflow.id/v2"
     TELEMETRYFLOW_BASE_URL: "/"
+    # ── Appearance Defaults (browser-exposed via runtime-config.js; SAFE, never secret) ──
+    # Initial defaults only — a user's saved choice + in-app Settings → Appearance win.
+    # Values here are the TFO defaults; empty/invalid falls back to the same.
+    TELEMETRYFLOW_THEME_MODE: "light"                 # dark | light | system
+    TELEMETRYFLOW_COLOR_THEME: "one-dark-pro"         # one-dark-pro|one|monokai|one-monokai|github|dracula|night-owl|atom
+    TELEMETRYFLOW_COLOR_THEME_DARK: "one-dark-pro"    # palette for DARK mode (One Dark Pro)
+    TELEMETRYFLOW_COLOR_THEME_LIGHT: "one-dark-pro"   # palette for LIGHT mode (One Light Pro)
+    TELEMETRYFLOW_STAT_CARD_THEME: "hero-number"      # default|classic|header-bar|overline|icon-tile|glass|spectrum-edge|telemetry-hud|gradient-header|minimal-framed|status-rail|hero-number
+    TELEMETRYFLOW_STAT_CARD_GRAPH: "none"             # none | line | bar | donut
 
     # ── Logo & Assets ─────────────────────────────────────────────────────────
     # NOTE: logo overrides must be an http(s):// URL or a /assets/ public path.
@@ -866,6 +906,7 @@ tfoViz:
     # ── Caching & Refresh ─────────────────────────────────────────────────────
     TELEMETRYFLOW_USE_MOCK: "false"
     TELEMETRYFLOW_REFRESH_INTERVAL: "5000"
+    TELEMETRYFLOW_PLAYGROUND_RUN_TIMEOUT: "300000"
     TELEMETRYFLOW_ENABLE_CACHE: "true"
     TELEMETRYFLOW_CACHE_TTL: "300000"
 
@@ -1171,7 +1212,10 @@ clickhouse:
 
   persistence:
     enabled: true
-    size: 200Gi
+    # Sized to retention: prod = 14 days. Placeholder at demo rate ~11 GB/day:
+    # 14×11 = 154 GB + 10Gi cache + ~30% headroom → ~234 GB → 250Gi.
+    # ⚠️ RECOMPUTE against REAL prod ingest before go-live (prod volume >> demo).
+    size: 250Gi
     storageClass: ""
 
   auth:
@@ -1202,11 +1246,34 @@ clickhouse:
       parts_to_delay_insert: 300
       parts_to_throw_insert: 600
       max_parts_in_total: 200000
+      # Part < 100 MB disimpan compact (1 file) → jauh lebih sedikit objek S3
+      min_bytes_for_wide_part: "104857600"
 
     compression:
+      # zstd dari byte pertama → semua part terkompresi (sebelumnya threshold 10GB = praktis tak kompres).
+      - method: "lz4"
+        min_part_size: "0"
+        min_part_size_ratio: "0"
       - method: "zstd"
-        min_part_size: "10000000000"
-        min_part_size_ratio: "0.01"
+        level: 3
+        min_part_size: "67108864"
+        min_part_size_ratio: "0.0"
+
+    # S3-backed part storage (hot-local gp3 → cold-S3 overflow). PREPARED but DISABLED.
+    # The prod bucket will live in a SEPARATE AWS account. To activate:
+    #   1. create bucket in THAT account, e.g. tfo-observability-<ACCOUNT_ID>-<region>-<suffix>
+    #   2. grant the ClickHouse node's IAM instance role s3:{Get,Put,List,Delete}Object
+    #      + s3:ListBucket on it (NO keys in config — use_environment_credentials).
+    #   3. fill bucket + endpoint below, confirm region, then set enabled: true.
+    #   4. S3 bucket lifecycle must be >= 14d CH retention (set EXPIRE_DAYS=30 via
+    #      scripts/set-s3-lifecycle.sh against THAT account's bucket).
+    # MUST be this deployment's OWN account/brand — never a demo or whitelabel bucket.
+    s3:
+      enabled: false
+      bucket: ""                                           # tfo-observability-<ACCOUNT_ID>-<region>-<suffix>
+      endpoint: ""                                         # https://<bucket>.s3.<region>.amazonaws.com/clickhouse/
+      region: "ap-southeast-1"                             # adjust to the target account's region
+      cacheMaxSize: "20Gi"                                 # keep well under the gp3 PVC size
 
   podDisruptionBudget:
     enabled: true
@@ -1251,6 +1318,24 @@ cacheRedis:
 
   nodeSelector:
     telemetryflow.io/role: workload
+
+# -- Queue + L2 cache raised to 2gb for production to match the ENV mirrors
+#    (QUEUE_VALKEY_MAX_MEMORY / VALKEY_MAX_MEMORY = 2gb). Pod memory limits are
+#    raised above maxmemory so the OS OOM killer can't fire before the valkey
+#    maxmemory/eviction logic engages. queue-valkey MUST stay noeviction.
+queueValkey:
+  config:
+    maxmemory: "2gb"
+    maxmemory-policy: "noeviction"
+  resources:
+    limits:
+      memory: "2560Mi"
+cacheValkey:
+  config:
+    maxmemory: "2gb"
+  resources:
+    limits:
+      memory: "2560Mi"
 
 ##############################################################################
 # Secrets — Production: create: false

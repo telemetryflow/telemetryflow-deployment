@@ -17,7 +17,7 @@
 # Usage:
 #   bash scripts/deploy-demo.sh
 #   bash scripts/deploy-demo.sh --dry-run
-#   bash scripts/deploy-demo.sh --set tfoBackend.image.tag=2.5.8
+#   bash scripts/deploy-demo.sh --set tfoBackend.image.tag=2.6.0
 #
 # Ingress is rendered by the chart (className nginx, disabled by default in
 # the overlay) — there is no separate Gateway API manifest step.
@@ -40,8 +40,22 @@ BACKEND_HOST="api-demo.telemetryflow.id"   # api-<env> scheme, not api.${DOMAIN}
 VIZ_HOST="${DOMAIN}"
 BULLBOARD_HOST="bullboard-demo.telemetryflow.id"
 
-# Pass through any extra arguments (e.g. --dry-run, --set image.tag=X)
-EXTRA_ARGS=("$@")
+# Flags:
+#   --reset-clickhouse  helm uninstall + DELETE the ClickHouse PVC(s) before the
+#                       fresh install (clean CH reset; WIPES local CH data). Lets CH
+#                       start empty-local and write to S3; breaks a full-disk deadlock.
+#   --yes | -y          skip the interactive confirmation for --reset-clickhouse
+# All other args pass through to helm (e.g. --dry-run, --set image.tag=X).
+RESET_CLICKHOUSE=false
+ASSUME_YES=false
+EXTRA_ARGS=()
+for arg in "$@"; do
+  case "$arg" in
+    --reset-clickhouse) RESET_CLICKHOUSE=true ;;
+    --yes|-y)           ASSUME_YES=true ;;
+    *)                  EXTRA_ARGS+=("$arg") ;;
+  esac
+done
 
 # ---------------------------------------------------------------------------
 # Pre-flight checks
@@ -93,7 +107,7 @@ if [[ -n "${ECR_PASSWORD:-}" ]]; then
   EXTRA_ARGS+=(--set "imagePullSecrets.ecr.password=${ECR_PASSWORD}")
 elif command -v aws >/dev/null 2>&1; then
   echo "==> Refreshing ECR login token..."
-  ECR_PASSWORD="$(aws ecr get-login-password --region "${AWS_REGION:-"{AWS_DEFAULT_REGION}"}" --profile "${AWS_PROFILE:-"{AWS_ACCOUNT_ID}_AdministratorAccess"}" 2>/dev/null || true)"
+  ECR_PASSWORD="$(aws ecr get-login-password --region "${AWS_REGION:-ap-southeast-1}" --profile "${AWS_PROFILE:-112233445566_AdministratorAccess}" 2>/dev/null || true)"
   if [[ -n "${ECR_PASSWORD}" ]]; then
     EXTRA_ARGS+=(--set "imagePullSecrets.ecr.password=${ECR_PASSWORD}")
     echo "==> ECR token injected (imagePullSecrets.ecr.password)"
@@ -108,6 +122,90 @@ echo ""
 # ---------------------------------------------------------------------------
 # Deploy
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# ClickHouse S3 IAM prereq (idempotent, check-if-not-exist). ClickHouse uses S3
+# as its source-of-truth part store via the node instance role
+# (use_environment_credentials); without s3:PutObject on the bucket the s3_disk
+# init fails -> CrashLoopBackOff. Only attach when the inline policy is MISSING,
+# so a normal redeploy performs NO IAM write.
+# ---------------------------------------------------------------------------
+CLICKHOUSE_S3_ROLE="${CLICKHOUSE_S3_ROLE:-tfo-ec2-role}"
+CLICKHOUSE_S3_BUCKET="${CLICKHOUSE_S3_BUCKET:-tfo-observability-112233445566-ap-southeast-1-an}"
+if [[ "${ENSURE_CLICKHOUSE_S3_IAM:-true}" == "true" && -n "${CLICKHOUSE_S3_BUCKET}" ]]; then
+  if command -v aws >/dev/null 2>&1; then
+    _awsp=(--profile "${AWS_PROFILE:-112233445566_AdministratorAccess}")
+    if aws iam get-role-policy --role-name "${CLICKHOUSE_S3_ROLE}" --policy-name tfo-clickhouse-s3 "${_awsp[@]}" >/dev/null 2>&1; then
+      echo "==> IAM S3 policy already present on '${CLICKHOUSE_S3_ROLE}' — skipping (idempotent)."
+    else
+      echo "==> IAM S3 policy MISSING on '${CLICKHOUSE_S3_ROLE}' — attaching for bucket '${CLICKHOUSE_S3_BUCKET}'..."
+      _tfo_s3_policy="$(cat <<JSON
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Sid": "TfoClickhouseS3Obj", "Effect": "Allow",
+      "Action": ["s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload"],
+      "Resource": "arn:aws:s3:::${CLICKHOUSE_S3_BUCKET}/*" },
+    { "Sid": "TfoClickhouseS3List", "Effect": "Allow",
+      "Action": ["s3:ListBucket","s3:GetBucketLocation"],
+      "Resource": "arn:aws:s3:::${CLICKHOUSE_S3_BUCKET}" }
+  ]
+}
+JSON
+)"
+      if aws iam put-role-policy --role-name "${CLICKHOUSE_S3_ROLE}" --policy-name tfo-clickhouse-s3 --policy-document "${_tfo_s3_policy}" "${_awsp[@]}"; then
+        echo "    IAM S3 policy attached."
+      else
+        echo "WARN: failed to attach IAM S3 policy (insufficient perms / wrong profile)."
+        echo "      ClickHouse S3 will CrashLoopBackOff until '${CLICKHOUSE_S3_ROLE}' has s3:PutObject on the bucket."
+      fi
+    fi
+  else
+    echo "WARN: aws CLI not found — cannot ensure ClickHouse S3 IAM policy."
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# Optional: clean ClickHouse reset (--reset-clickhouse)
+# ---------------------------------------------------------------------------
+if [[ "${RESET_CLICKHOUSE}" == "true" ]]; then
+  CURRENT_CTX="$(kubectl config current-context)"
+  # Safety: DELETES the ClickHouse PVC (wipes local CH data). Only run on the TFO
+  # demo, so a whitelabel/prod cluster is never wiped. deploy-demo.sh is demo-only
+  # by design (staging/prod use their own scripts, which have no --reset-clickhouse),
+  # so the TFO/demo context names plus "default" are accepted — the Lens IDE embedded
+  # terminal names the demo's generated context "default". Override with
+  # ALLOW_RESET_CONTEXT=1 for any other context name.
+  case "${CURRENT_CTX}" in
+    *TFO*|*tfo*|*demo*|*Demo*|*DEMO*|default) : ;;
+    *)
+      if [[ "${ALLOW_RESET_CONTEXT:-0}" == "1" ]]; then
+        echo "WARN: --reset-clickhouse on context '${CURRENT_CTX}' (ALLOW_RESET_CONTEXT=1)."
+      else
+        echo "ERROR: --reset-clickhouse refused: context '${CURRENT_CTX}' is not the TFO demo."
+        echo "       Expected TFO-PLATFORM-DEMO / 'default' (Lens). Drop the flag, switch"
+        echo "       context, or re-run with ALLOW_RESET_CONTEXT=1 if you are certain."
+        exit 1
+      fi ;;
+  esac
+  echo "==> --reset-clickhouse: 'helm uninstall ${RELEASE}' + DELETE ClickHouse PVC(s) in ns '${NAMESPACE}' (context '${CURRENT_CTX}') — local ClickHouse data WIPED."
+  CH_PVCS="$(kubectl get pvc -n "${NAMESPACE}" -o name 2>/dev/null | grep -iE 'clickhouse|ch-data' || true)"
+  echo "    PVCs to delete: ${CH_PVCS:-<none found>}"
+  if [[ "${ASSUME_YES}" != "true" ]]; then
+    read -r -p "    Type 'reset' to confirm: " _confirm
+    [[ "${_confirm}" == "reset" ]] || { echo "Aborted."; exit 1; }
+  fi
+  echo "==> helm uninstall ${RELEASE}..."
+  helm uninstall "${RELEASE}" --namespace "${NAMESPACE}" --wait --timeout "${TIMEOUT}" || \
+    echo "    (release absent or already removed — continuing)"
+  if [[ -n "${CH_PVCS}" ]]; then
+    echo "==> Deleting ClickHouse PVC(s)..."
+    # shellcheck disable=SC2086
+    kubectl delete -n "${NAMESPACE}" ${CH_PVCS} || true
+  fi
+  echo "==> ClickHouse reset complete; proceeding to fresh install."
+  echo ""
+fi
+
 echo "==> Running helm upgrade --install..."
 
 helm upgrade --install "${RELEASE}" "${CHART_DIR}" \

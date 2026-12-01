@@ -18,6 +18,8 @@ tfo_backend_clickhouse_host: "{{ tfo_clickhouse_container_ip }}"
 tfo_backend_clickhouse_http_port: "{{ tfo_clickhouse_http_port }}"
 tfo_backend_clickhouse_user: "{{ tfo_clickhouse_user }}"
 tfo_backend_clickhouse_password: "<CHANGE_ME>"
+# DB-monitoring rollup retention (days); applied at migration-apply time.
+tfo_backend_clickhouse_rollup_ttl_days: 7
 
 tfo_backend_valkey_host: "{{ tfo_valkey_container_ip }}"
 tfo_backend_valkey_port: "{{ tfo_valkey_port }}"
@@ -29,12 +31,12 @@ tfo_backend_nats_port: "{{ tfo_nats_client_port }}"
 tfo_backend_jwt_secret: "<CHANGE_ME>"
 tfo_backend_session_secret: "<CHANGE_ME>"
 tfo_backend_encryption_key: "<CHANGE_ME>"
-# optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY
-tfo_backend_api_key_hash_secret: ""
 tfo_backend_mfa_encryption_key: "<CHANGE_ME>"
 tfo_backend_llm_encryption_key: "<CHANGE_ME>"
 # REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
 tfo_backend_itsm_encryption_key: ""
+# Optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY.
+tfo_backend_api_key_hash_secret: ""
 
 tfo_backend_env_file: "{{ tfo_platform_config_dir }}/backend.env"
 tfo_backend_compose_file: "{{ tfo_platform_install_dir }}/docker-compose.backend.yml"

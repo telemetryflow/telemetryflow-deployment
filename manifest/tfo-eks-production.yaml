@@ -25,6 +25,9 @@ global:
     eks.amazonaws.com/role-arn: "<CHANGE_ME>"
 
 tfoAgent:
+  image:
+    repository: telemetryflow/telemetryflow-agent
+    tag: "1.3.7"
   clusterProvider: eks
   resources:
     requests:
@@ -47,6 +50,9 @@ tfoAgent:
       eks.amazonaws.com/role-arn: "<CHANGE_ME>"
 
 tfoCollector:
+  image:
+    repository: telemetryflow/telemetryflow-collector
+    tag: "1.4.0"
   replicas: 3
   persistence:
     size: 100Gi

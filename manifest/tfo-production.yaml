@@ -21,6 +21,9 @@ global:
     minAvailable: 2
 
 tfoAgent:
+  image:
+    repository: telemetryflow/telemetryflow-agent
+    tag: "1.3.7"
   resources:
     requests:
       cpu: 100m
@@ -30,6 +33,9 @@ tfoAgent:
       memory: 512Mi
 
 tfoCollector:
+  image:
+    repository: telemetryflow/telemetryflow-collector
+    tag: "1.4.0"
   replicas: 2
   persistence:
     size: 50Gi

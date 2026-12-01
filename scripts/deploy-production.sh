@@ -27,7 +27,7 @@
 # Usage:
 #   bash scripts/deploy-production.sh
 #   bash scripts/deploy-production.sh --dry-run
-#   bash scripts/deploy-production.sh --set tfoBackend.image.tag=2.5.8
+#   bash scripts/deploy-production.sh --set tfoBackend.image.tag=2.6.0
 #   SKIP_COLLECTORS=1 bash scripts/deploy-production.sh  # core stack only
 #
 # Ingress is rendered by the chart (className nginx, disabled by default in
@@ -50,7 +50,19 @@ DOMAIN="platform.telemetryflow.id"
 BACKEND_HOST="api.telemetryflow.id"
 VIZ_HOST="${DOMAIN}"
 
-# Pass through any extra arguments (e.g. --dry-run, --set image.tag=X)
+# ClickHouse S3 storage — idempotent node-role IAM prereq (see IAM block below).
+# ClickHouse native S3 is currently DEMO-ONLY; production keeps CH on block storage,
+# so this defaults OFF. To adopt S3 in production later, point these at THIS
+# environment's OWN bucket/role/profile (never the demo bucket):
+#   ENSURE_CLICKHOUSE_S3_IAM=true CLICKHOUSE_S3_BUCKET=<prod-bucket> \
+#   CLICKHOUSE_S3_ROLE=<prod-node-role> AWS_DEPLOY_PROFILE=<prod-profile> bash ...
+ENSURE_CLICKHOUSE_S3_IAM="${ENSURE_CLICKHOUSE_S3_IAM:-false}"
+CLICKHOUSE_S3_ROLE="${CLICKHOUSE_S3_ROLE:-tfo-ec2-role}"
+CLICKHOUSE_S3_BUCKET="${CLICKHOUSE_S3_BUCKET:-}"
+
+# Pass through any extra arguments (e.g. --dry-run, --set image.tag=X).
+# NOTE: production has NO --reset-clickhouse (that destructive path is demo/staging
+# only); a prod CH reset must be done deliberately by hand.
 EXTRA_ARGS=("$@")
 
 # ---------------------------------------------------------------------------
@@ -114,6 +126,51 @@ else
   echo "      Proceeding (set metrics_api: false in the agent manifest to suppress warnings)."
 fi
 echo ""
+
+# ---------------------------------------------------------------------------
+# Idempotent IAM prereq for ClickHouse S3 storage. OFF by default in production
+# (S3 is demo-only); runs only when ENSURE_CLICKHOUSE_S3_IAM=true AND a bucket is
+# set for THIS env. Check-if-not-exist — only attaches the inline policy when it
+# is MISSING, so a normal redeploy performs NO IAM write.
+# ---------------------------------------------------------------------------
+if [ "${ENSURE_CLICKHOUSE_S3_IAM}" = "true" ]; then
+  if [ -z "${CLICKHOUSE_S3_BUCKET}" ]; then
+    echo "WARN: ENSURE_CLICKHOUSE_S3_IAM=true but CLICKHOUSE_S3_BUCKET is empty — skipping (set this env's own bucket)."
+  elif command -v aws >/dev/null 2>&1; then
+    AWS_PROFILE_ARG=""
+    [ -n "${AWS_DEPLOY_PROFILE:-}" ] && AWS_PROFILE_ARG="--profile ${AWS_DEPLOY_PROFILE}"
+    # shellcheck disable=SC2086
+    if aws iam get-role-policy --role-name "${CLICKHOUSE_S3_ROLE}" --policy-name tfo-clickhouse-s3 ${AWS_PROFILE_ARG} >/dev/null 2>&1; then
+      echo "==> IAM S3 policy already present on '${CLICKHOUSE_S3_ROLE}' — skipping (idempotent)."
+    else
+      echo "==> IAM S3 policy MISSING on '${CLICKHOUSE_S3_ROLE}' — attaching for bucket '${CLICKHOUSE_S3_BUCKET}'..."
+      _tfo_s3_policy=$(cat <<JSON
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Sid": "TfoClickhouseS3Obj", "Effect": "Allow",
+      "Action": ["s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload"],
+      "Resource": "arn:aws:s3:::${CLICKHOUSE_S3_BUCKET}/*" },
+    { "Sid": "TfoClickhouseS3List", "Effect": "Allow",
+      "Action": ["s3:ListBucket","s3:GetBucketLocation"],
+      "Resource": "arn:aws:s3:::${CLICKHOUSE_S3_BUCKET}" }
+  ]
+}
+JSON
+)
+      # shellcheck disable=SC2086
+      if aws iam put-role-policy --role-name "${CLICKHOUSE_S3_ROLE}" --policy-name tfo-clickhouse-s3 --policy-document "${_tfo_s3_policy}" ${AWS_PROFILE_ARG}; then
+        echo "    IAM S3 policy attached."
+      else
+        echo "WARN: failed to attach IAM S3 policy (insufficient perms / wrong profile)."
+        echo "      ClickHouse S3 will CrashLoopBackOff until role '${CLICKHOUSE_S3_ROLE}' has s3:PutObject on the bucket."
+      fi
+    fi
+  else
+    echo "WARN: aws CLI not found — cannot ensure IAM S3 policy. Attach 'tfo-clickhouse-s3' to ${CLICKHOUSE_S3_ROLE} manually."
+  fi
+  echo ""
+fi
 
 # ---------------------------------------------------------------------------
 # Deploy

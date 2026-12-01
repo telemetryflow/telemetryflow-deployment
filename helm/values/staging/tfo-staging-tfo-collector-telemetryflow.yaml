@@ -97,7 +97,7 @@ tfoCollector:
           enabled: true
           num_consumers: 2   # staging: 2 per replica; scale via HPA (1-4 replicas)
           queue_size: 5000
-      prometheusremotewrite/tfo:
+      prometheus_remote_write/tfo:
         endpoint: "https://api-staging.telemetryflow.id/v2/prometheus/write"
         timeout: 30s
         tls:
@@ -139,7 +139,7 @@ tfoCollector:
         metrics/k8s-prometheus:
           receivers: [prometheus/k8s]
           processors: [memory_limiter, batch]
-          exporters: [prometheusremotewrite/tfo]
+          exporters: [prometheus_remote_write/tfo]
         logs:
           receivers: [tfootlp]
           processors: [memory_limiter, k8s_attributes, resource, attributes/agent, batch]

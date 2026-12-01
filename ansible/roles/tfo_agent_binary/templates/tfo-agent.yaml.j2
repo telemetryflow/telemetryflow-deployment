@@ -32,7 +32,7 @@ processors:
     check_interval: 5s
     limit_percentage: 80
     spike_limit_percentage: 25
-  resourcedetection:
+  resource_detection:
     detectors: [system]
     system:
       hostname_sources: [os]
@@ -41,15 +41,15 @@ service:
   pipelines:
     metrics:
       receivers: [hostmetrics, otlp]
-      processors: [memory_limiter, resourcedetection, batch]
+      processors: [memory_limiter, resource_detection, batch]
       exporters: [otlp]
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, batch]
+      processors: [memory_limiter, resource_detection, batch]
       exporters: [otlp]
     logs:
       receivers: [otlp]
-      processors: [memory_limiter, resourcedetection, batch]
+      processors: [memory_limiter, resource_detection, batch]
       exporters: [otlp]
   extensions: [health_check]
 

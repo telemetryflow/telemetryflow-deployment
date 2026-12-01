@@ -60,12 +60,13 @@ data:
   CLICKHOUSE_NATIVE_PORT: {{ .Values.tfoBackend.env.CLICKHOUSE_NATIVE_PORT | default "9000" | quote }}
   CLICKHOUSE_USER: {{ .Values.tfoBackend.env.CLICKHOUSE_USER | default "tfo_admin" | quote }}
   CLICKHOUSE_DB: {{ .Values.clickhouse.database | default "telemetryflow_db" | quote }}
+  CLICKHOUSE_ROLLUP_TTL_DAYS: {{ .Values.tfoBackend.env.CLICKHOUSE_ROLLUP_TTL_DAYS | default "7" | quote }}
   CLICKHOUSE_LOGS_ENABLED: {{ .Values.tfoBackend.env.CLICKHOUSE_LOGS_ENABLED | default "false" | quote }}
   CLICKHOUSE_LOGS_TABLE: "logs"
   CLICKHOUSE_LOGS_DEFAULT_ORG_ID: {{ .Values.tfoBackend.env.CLICKHOUSE_LOGS_DEFAULT_ORG_ID | default "TELEMETRIDATA" | quote }}
   CLICKHOUSE_LOGS_SERVICE_NAME: {{ .Values.tfoBackend.env.CLICKHOUSE_LOGS_SERVICE_NAME | default "telemetryflow-platform" | quote }}
-  CLICKHOUSE_FLUSH_INTERVAL: "2000"
-  CLICKHOUSE_BUFFER_LIMIT: "100"
+  CLICKHOUSE_FLUSH_INTERVAL: {{ .Values.tfoBackend.env.CLICKHOUSE_FLUSH_INTERVAL | default "2000" | quote }}
+  CLICKHOUSE_BUFFER_LIMIT: {{ .Values.tfoBackend.env.CLICKHOUSE_BUFFER_LIMIT | default "100" | quote }}
   # ClickHouse ingestion tuning (async_insert — see docs/wiki/08-operations/telemetry-ingestion-scaling.md)
   CH_ASYNC_INSERT: {{ .Values.tfoBackend.env.CH_ASYNC_INSERT | default "1" | quote }}
   CH_WAIT_FOR_ASYNC_INSERT: {{ .Values.tfoBackend.env.CH_WAIT_FOR_ASYNC_INSERT | default "1" | quote }}
@@ -79,29 +80,35 @@ data:
   REDIS_DB: "0"
   REDIS_SESSION_DB: "0"
   REDIS_CACHE_DB: "0"
-  REDIS_MAX_MEMORY: "512mb"
+  REDIS_MAX_MEMORY: {{ .Values.tfoBackend.env.REDIS_MAX_MEMORY | default "512mb" | quote }}
 
   # ── BullMQ (dedicated queue-valkey, noeviction) ───────────────────────────────
   # queue-valkey uses noeviction — job data must never be silently evicted
-  BULLMQ_REDIS_HOST: "queue-valkey"
+  BULLMQ_REDIS_HOST: {{ .Values.tfoBackend.env.BULLMQ_REDIS_HOST | default "queue-valkey" | quote }}
   BULLMQ_REDIS_PORT: "6379"
-  BULLMQ_REDIS_DB: "0"
+  BULLMQ_REDIS_DB: {{ .Values.tfoBackend.env.BULLMQ_REDIS_DB | default "0" | quote }}
   ENABLE_BULLMQ: "true"
   QUEUE_ENABLED: "true"
-  QUEUE_OTLP_CONCURRENCY: "10"
+  QUEUE_OTLP_CONCURRENCY: {{ .Values.tfoBackend.env.QUEUE_OTLP_CONCURRENCY | default "10" | quote }}
   QUEUE_DLQ_ENABLED: {{ .Values.tfoBackend.env.QUEUE_DLQ_ENABLED | default "true" | quote }}
-  QUEUE_EVENTS_CONCURRENCY: "5"
-  QUEUE_TELEMETRY_CONCURRENCY: "10"
-  QUEUE_ALERTS_CONCURRENCY: "5"
-  QUEUE_NOTIFICATIONS_CONCURRENCY: "3"
-  QUEUE_AGGREGATION_CONCURRENCY: "3"
-  QUEUE_CLEANUP_CONCURRENCY: "2"
-  QUEUE_MAX_ATTEMPTS: "3"
-  QUEUE_BACKOFF_DELAY: "1000"
-  QUEUE_KEEP_COMPLETED: "100"
-  QUEUE_KEEP_FAILED: "500"
-  QUEUE_COMPLETED_AGE: "3600"
-  QUEUE_FAILED_AGE: "86400"
+  # Memory backstops for queue-valkey (noeviction) — bound the dead-letter and
+  # telemetry-waiting backlogs so a failure burst can't fill the instance and
+  # OOM-reject all enqueues. Defaults suit a ~1 GiB instance (~0.4-0.8 MB/job);
+  # per-env overlays raise/lower these to match QUEUE_VALKEY_MAX_MEMORY.
+  QUEUE_DLQ_MAX_JOBS: {{ .Values.tfoBackend.env.QUEUE_DLQ_MAX_JOBS | default "500" | quote }}
+  QUEUE_TELEMETRY_MAX_WAITING: {{ .Values.tfoBackend.env.QUEUE_TELEMETRY_MAX_WAITING | default "800" | quote }}
+  QUEUE_EVENTS_CONCURRENCY: {{ .Values.tfoBackend.env.QUEUE_EVENTS_CONCURRENCY | default "5" | quote }}
+  QUEUE_TELEMETRY_CONCURRENCY: {{ .Values.tfoBackend.env.QUEUE_TELEMETRY_CONCURRENCY | default "10" | quote }}
+  QUEUE_ALERTS_CONCURRENCY: {{ .Values.tfoBackend.env.QUEUE_ALERTS_CONCURRENCY | default "5" | quote }}
+  QUEUE_NOTIFICATIONS_CONCURRENCY: {{ .Values.tfoBackend.env.QUEUE_NOTIFICATIONS_CONCURRENCY | default "3" | quote }}
+  QUEUE_AGGREGATION_CONCURRENCY: {{ .Values.tfoBackend.env.QUEUE_AGGREGATION_CONCURRENCY | default "3" | quote }}
+  QUEUE_CLEANUP_CONCURRENCY: {{ .Values.tfoBackend.env.QUEUE_CLEANUP_CONCURRENCY | default "2" | quote }}
+  QUEUE_MAX_ATTEMPTS: {{ .Values.tfoBackend.env.QUEUE_MAX_ATTEMPTS | default "3" | quote }}
+  QUEUE_BACKOFF_DELAY: {{ .Values.tfoBackend.env.QUEUE_BACKOFF_DELAY | default "1000" | quote }}
+  QUEUE_KEEP_COMPLETED: {{ .Values.tfoBackend.env.QUEUE_KEEP_COMPLETED | default "100" | quote }}
+  QUEUE_KEEP_FAILED: {{ .Values.tfoBackend.env.QUEUE_KEEP_FAILED | default "500" | quote }}
+  QUEUE_COMPLETED_AGE: {{ .Values.tfoBackend.env.QUEUE_COMPLETED_AGE | default "3600" | quote }}
+  QUEUE_FAILED_AGE: {{ .Values.tfoBackend.env.QUEUE_FAILED_AGE | default "86400" | quote }}
 
   # ── NATS ──────────────────────────────────────────────────────────────────────
   NATS_URL: {{ .Values.tfoBackend.env.NATS_URL | default "nats://nats:4222" | quote }}
@@ -112,11 +119,13 @@ data:
   JWT_REFRESH_EXPIRY: {{ .Values.tfoBackend.env.JWT_REFRESH_EXPIRY | default "30d" | quote }}
 
   # ── OpenTelemetry ─────────────────────────────────────────────────────────────
-  OTEL_ENABLED: "true"
+  # Overlay-driven so per-env values (e.g. demo) win in the winning env ConfigMap;
+  # defaults preserve prior hardcoded behaviour when an overlay leaves them unset.
+  OTEL_ENABLED: {{ .Values.tfoBackend.env.OTEL_ENABLED | default "true" | quote }}
   OTEL_SERVICE_NAME: {{ .Values.tfoBackend.env.OTEL_SERVICE_NAME | default "tfo-backend" | quote }}
   OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.tfoBackend.env.OTEL_EXPORTER_OTLP_ENDPOINT | default "http://tfo-collector:4318" | quote }}
-  OTEL_COLLECTOR_ENDPOINT: "http://tfo-collector:4318"
-  OTEL_LOGS_ENABLED: "true"
+  OTEL_COLLECTOR_ENDPOINT: {{ .Values.tfoBackend.env.OTEL_COLLECTOR_ENDPOINT | default "http://tfo-collector:4318" | quote }}
+  OTEL_LOGS_ENABLED: {{ .Values.tfoBackend.env.OTEL_LOGS_ENABLED | default "true" | quote }}
   OTLP_GRPC_ENDPOINT: "0.0.0.0:4317"
   OTLP_HTTP_ENDPOINT: "0.0.0.0:4318"
 
@@ -141,34 +150,34 @@ data:
   TELEMETRYFLOW_LIMIT_DATA_MAX: {{ .Values.tfoBackend.env.TELEMETRYFLOW_LIMIT_DATA_MAX | default "100000" | quote }}
 
   # ── Telemetry Data Config ──────────────────────────────────────────────────────
-  TELEMETRY_METRICS_RETENTION_DAYS: "90"
-  TELEMETRY_LOGS_RETENTION_DAYS: "30"
-  TELEMETRY_TRACES_RETENTION_DAYS: "14"
+  TELEMETRY_METRICS_RETENTION_DAYS: {{ .Values.tfoBackend.env.TELEMETRY_METRICS_RETENTION_DAYS | default "90" | quote }}
+  TELEMETRY_LOGS_RETENTION_DAYS: {{ .Values.tfoBackend.env.TELEMETRY_LOGS_RETENTION_DAYS | default "30" | quote }}
+  TELEMETRY_TRACES_RETENTION_DAYS: {{ .Values.tfoBackend.env.TELEMETRY_TRACES_RETENTION_DAYS | default "14" | quote }}
   # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
   RETENTION_ARCHIVE_ALLOWED_BUCKETS: {{ .Values.tfoBackend.env.RETENTION_ARCHIVE_ALLOWED_BUCKETS | default "" | quote }}
   TELEMETRY_AGGREGATION_ENABLED: "true"
   TELEMETRY_AGGREGATION_INTERVALS: "1m,5m,15m,1h,1d"
-  TELEMETRY_BATCH_SIZE: "1000"
-  TELEMETRY_FLUSH_INTERVAL: "5000"
-  TELEMETRY_REALTIME_TYPES: "metrics,logs,traces"
+  TELEMETRY_BATCH_SIZE: {{ .Values.tfoBackend.env.TELEMETRY_BATCH_SIZE | default "1000" | quote }}
+  TELEMETRY_FLUSH_INTERVAL: {{ .Values.tfoBackend.env.TELEMETRY_FLUSH_INTERVAL | default "5000" | quote }}
+  TELEMETRY_REALTIME_TYPES: {{ .Values.tfoBackend.env.TELEMETRY_REALTIME_TYPES | default "metrics,logs,traces" | quote }}
 
   # ── Agent Config ───────────────────────────────────────────────────────────────
-  AGENT_HEARTBEAT_INTERVAL: "60"
-  AGENT_INACTIVE_THRESHOLD: "15"
-  AGENT_CLEANUP_DAYS: "30"
+  AGENT_HEARTBEAT_INTERVAL: {{ .Values.tfoBackend.env.AGENT_HEARTBEAT_INTERVAL | default "60" | quote }}
+  AGENT_INACTIVE_THRESHOLD: {{ .Values.tfoBackend.env.AGENT_INACTIVE_THRESHOLD | default "15" | quote }}
+  AGENT_CLEANUP_DAYS: {{ .Values.tfoBackend.env.AGENT_CLEANUP_DAYS | default "30" | quote }}
 
   # ── Rate Limiting ─────────────────────────────────────────────────────────────
   THROTTLE_TTL: "60000"
-  THROTTLE_LIMIT: "100"
+  THROTTLE_LIMIT: {{ .Values.tfoBackend.env.THROTTLE_LIMIT | default "100" | quote }}
   THROTTLE_INGESTION_TTL: "60000"
-  THROTTLE_INGESTION_LIMIT: "1000"
+  THROTTLE_INGESTION_LIMIT: {{ .Values.tfoBackend.env.THROTTLE_INGESTION_LIMIT | default "1000" | quote }}
 
   # ── SMTP (disabled by default in K8s) ─────────────────────────────────────────
-  SMTP_ENABLED: "false"
-  SMTP_HOST: "localhost"
-  SMTP_PORT: "1025"
-  SMTP_SECURE: "false"
-  SMTP_FROM: "TelemetryFlow <noreply@telemetryflow.id>"
+  SMTP_ENABLED: {{ .Values.tfoBackend.env.SMTP_ENABLED | default "false" | quote }}
+  SMTP_HOST: {{ .Values.tfoBackend.env.SMTP_HOST | default "localhost" | quote }}
+  SMTP_PORT: {{ .Values.tfoBackend.env.SMTP_PORT | default "1025" | quote }}
+  SMTP_SECURE: {{ .Values.tfoBackend.env.SMTP_SECURE | default "false" | quote }}
+  SMTP_FROM: {{ .Values.tfoBackend.env.SMTP_FROM | default "TelemetryFlow <noreply@telemetryflow.id>" | quote }}
 
   # ── Kubernetes Identity ────────────────────────────────────────────────────────
   CLUSTER_NAME: {{ .Values.global.clusterName | default "tfo-rke2" | quote }}
@@ -193,16 +202,22 @@ data:
 
   # ── Default Telemetry Context ──────────────────────────────────────────────────
   DEFAULT_REGION_CODE: "APS3"
-  DEFAULT_WORKSPACE_CODE: "TELEMETRYFLOW-POC"
-  DEFAULT_TENANT_CODE: "TELEMETRIDATA"
+  DEFAULT_WORKSPACE_CODE: {{ .Values.tfoBackend.env.DEFAULT_WORKSPACE_CODE | default "TELEMETRYFLOW-POC" | quote }}
+  DEFAULT_TENANT_CODE: {{ .Values.tfoBackend.env.DEFAULT_TENANT_CODE | default "TELEMETRIDATA" | quote }}
 
   # ── Default QAN Monitoring ─────────────────────────────────────────────────────
-  DB_MONITORING_ALLOW_INTERNAL_HOST: "true"
-  # allowlist of internal DB hosts for connection-tests; preferred over legacy
+  # Backend reads the PLURAL name (ConnectionTester.service.ts); the old singular
+  # literal was dead config. Wire from values so the base default is correct.
+  DB_MONITORING_ALLOW_INTERNAL_HOSTS: {{ .Values.tfoBackend.env.DB_MONITORING_ALLOW_INTERNAL_HOSTS | default "true" | quote }}
+  # Allowlist of internal DB hosts for connection-tests; preferred over legacy
   # DB_MONITORING_ALLOW_INTERNAL_HOSTS; metadata IPs always blocked.
   DB_MONITORING_ALLOWED_INTERNAL_HOSTS: {{ .Values.tfoBackend.env.DB_MONITORING_ALLOWED_INTERNAL_HOSTS | default "" | quote }}
-  # optional per-org anomaly-detection-rule cap; unset = 100
+  # optional per-org anomaly-detection-rule cap (scheduler DoS guard); unset = 100.
   AI_INTEL_MAX_DETECTION_RULES_PER_ORG: {{ .Values.tfoBackend.env.AI_INTEL_MAX_DETECTION_RULES_PER_ORG | default "" | quote }}
+  # Max QAN query-example rows per fingerprint in the detail drawer.
+  # Backend clamps to [1, 200]; default here is 50. Override per env via
+  # tfoBackend.env.QAN_EXAMPLE_LIMIT.
+  QAN_EXAMPLE_LIMIT: {{ .Values.tfoBackend.env.QAN_EXAMPLE_LIMIT | default "50" | quote }}
 
 {{- /*
   tfo-viz env vars are rendered inline in tfo-viz/deployment.yaml
@@ -214,18 +229,21 @@ data:
   OTEL_COLLECTOR_HEALTH_URL: "http://tfo-collector.observability.svc.cluster.local:13133/"
 
   # ── Valkey memory ceilings (mirror cache/queue config.maxmemory) ────────────
-  VALKEY_MAX_MEMORY: "1gb"
-  QUEUE_VALKEY_MAX_MEMORY: "1gb"
+  # Informational mirrors of the valkey servers' maxmemory (the real ceiling is
+  # set on the statefulsets via cacheValkey/queueValkey config). Wired from values
+  # so they track the per-env overlay instead of a stale hardcoded 1gb.
+  VALKEY_MAX_MEMORY: {{ .Values.tfoBackend.env.VALKEY_MAX_MEMORY | default "1gb" | quote }}
+  QUEUE_VALKEY_MAX_MEMORY: {{ .Values.tfoBackend.env.QUEUE_VALKEY_MAX_MEMORY | default "1gb" | quote }}
 
   # ── Queue rate limits (jobs/sec) ────────────────────────────────────────────
-  QUEUE_OTLP_RATE_LIMIT: "1000"
-  QUEUE_ALERT_RATE_LIMIT: "100"
-  QUEUE_AGGREGATION_RATE_LIMIT: "500"
+  QUEUE_OTLP_RATE_LIMIT: {{ .Values.tfoBackend.env.QUEUE_OTLP_RATE_LIMIT | default "1000" | quote }}
+  QUEUE_ALERT_RATE_LIMIT: {{ .Values.tfoBackend.env.QUEUE_ALERT_RATE_LIMIT | default "100" | quote }}
+  QUEUE_AGGREGATION_RATE_LIMIT: {{ .Values.tfoBackend.env.QUEUE_AGGREGATION_RATE_LIMIT | default "500" | quote }}
 
   # ── ClickHouse insert tuning ────────────────────────────────────────────────
   CLICKHOUSE_CONFIG_PROFILE: "default"
-  CH_INSERT_BATCH_ROWS: "1000"
-  CH_INSERT_FLUSH_MS: "1000"
+  CH_INSERT_BATCH_ROWS: {{ .Values.tfoBackend.env.CH_INSERT_BATCH_ROWS | default "1000" | quote }}
+  CH_INSERT_FLUSH_MS: {{ .Values.tfoBackend.env.CH_INSERT_FLUSH_MS | default "1000" | quote }}
 
   # ── Log file rotation (winston-daily-rotate-file) ───────────────────────────
   LOG_COLORIZE: "false"

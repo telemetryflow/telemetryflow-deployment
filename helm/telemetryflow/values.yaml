@@ -61,11 +61,11 @@ tfoAgent:
   name: tfo-agent
   image:
     repository: telemetryflow/telemetryflow-agent
-    # 1.3.1 has a memory leak + busy retry loop (buffer_retry_sink) — agents
-    # OOMKilled every ~8-15 min even with 512Mi limits. See
-    # docs/rca/RCA-20260828-001-tfo-agent-1.3.1-instability.md. Keep 1.2.1
-    # until the regression is fixed upstream.
-    tag: "1.3.2"
+    # Historical: 1.3.1 had a memory leak + busy retry loop (buffer_retry_sink)
+    # — agents OOMKilled every ~8-15 min even at 512Mi limits. See
+    # docs/rca/RCA-20260828-001-tfo-agent-1.3.1-instability.md. Resolved
+    # upstream; pinned to the current release below.
+    tag: "1.3.7"
     pullPolicy: Always
 
   # -- Endpoint configuration
@@ -123,6 +123,9 @@ tfoAgent:
             "persistentvolumeclaims",
             "resourcequotas",
             "limitranges",
+            # Helm stores releases as helm.sh/release.v1 Secrets; the k8s
+            # collector lists them to populate the Helm Releases page.
+            "secrets",
           ]
         verbs: ["get", "list", "watch"]
       - apiGroups: ["apps"]
@@ -309,6 +312,54 @@ tfoAgent:
       include_system_info: true
 
     collectors:
+      # ── DB Monitoring / QAN self-monitoring collectors ──────────────────────────
+      # PostgreSQL (pg_stat_statements) and ClickHouse (system.query_log) query
+      # analytics for the platform's OWN databases. MUST live under collectors.*
+      # (the agent reads DB collectors from cfg.Collector.*); the QAN path
+      # (qan.collectors.postgresql) auto-reuses these instances. The postgresql
+      # statefulset ships shared_preload_libraries=pg_stat_statements for this.
+      postgresql:
+        enabled: true
+        instance_interval: 10s
+        query_interval: 60s        # pg_stat_statements analytics (QAN)
+        table_interval: 300s
+        max_connections: 3
+        collect_pg_stat_statements: true
+        collect_table_stats: true
+        collect_bloat_estimates: true
+        top_queries_limit: 200
+        top_tables_limit: 500
+        instances:
+          - name: "pg-main"
+            host: "postgresql.${POD_NAMESPACE}.svc.cluster.local"  # ${POD_NAMESPACE} expanded by the agent at runtime (values.yaml is not Helm-templated, so {{ .Release.Namespace }} would NOT render)
+            port: 5432
+            user: "postgres"  # literal — agent env expansion does not support ${VAR:-default}
+            password: "${TFO_AGENT_PG_PASSWORD}"
+            dbname: "telemetryflow_db"  # literal — agent env expansion does not support ${VAR:-default}
+            sslmode: "prefer"
+            tags:
+              env: "${ENVIRONMENT}"
+              role: "primary"
+
+      clickhouse:
+        enabled: true
+        collection_interval: 15s   # system metrics, events, async metrics
+        query_log_interval: 60s    # query log analysis (QAN)
+        max_query_log_rows: 10000
+        instances:
+          - name: "ch-main"
+            host: "clickhouse.${POD_NAMESPACE}.svc.cluster.local"  # ${POD_NAMESPACE} expanded by the agent at runtime
+            http_port: 8123
+            native_port: 9000
+            username: "default"  # literal
+            password: "${TFO_AGENT_CH_PASSWORD}"
+            database: "telemetryflow_db"  # literal
+            connect_timeout: 10s
+            query_timeout: 30s
+            tags:
+              env: "${ENVIRONMENT}"
+              role: "primary"
+
       # node_exporter: per-node OS metrics (DaemonSet)
       # toggled per-workload via TELEMETRYFLOW_NODE_EXPORTER_ENABLED env var
       node_exporter:
@@ -550,58 +601,6 @@ tfoAgent:
           enabled: true
           endpoint: "http://tfo-collector:4318/v2/logs"
 
-    # QAN (Query Analytics) — separate data path from OTLP metrics.
-    # Collects per-query analytics from PostgreSQL (pg_stat_statements),
-    # MySQL (performance_schema), MongoDB (system.profile).
-    # Disabled by default — enable when DB collectors with instances are configured.
-    # QAN collectors auto-reuse the DB instances defined under collectors.* above.
-      # ── QAN self-monitoring collectors ─────────────────────────────────────────
-      # PostgreSQL (pg_stat_statements) and ClickHouse (system.query_log) query
-      # analytics for the platform's OWN databases. The postgresql statefulset
-      # config ships shared_preload_libraries=pg_stat_statements for this.
-      postgresql:
-        enabled: true
-        instance_interval: 10s
-        query_interval: 60s        # pg_stat_statements analytics (QAN)
-        table_interval: 300s
-        max_connections: 3
-        collect_pg_stat_statements: true
-        collect_table_stats: true
-        collect_bloat_estimates: true
-        top_queries_limit: 200
-        top_tables_limit: 500
-        instances:
-          - name: "pg-main"
-            host: "postgresql.{{ .Release.Namespace }}.svc.cluster.local"  # service name (sts is -primary)
-            port: 5432
-            user: "postgres"  # literal — agent env expansion does not support ${VAR:-default}
-            password: "${TFO_AGENT_PG_PASSWORD}"
-            dbname: "telemetryflow_db"  # literal — agent env expansion does not support ${VAR:-default}
-            sslmode: "prefer"
-            tags:
-              env: "${ENVIRONMENT}"
-              role: "primary"
-
-      clickhouse:
-        enabled: true
-        collection_interval: 15s   # system metrics, events, async metrics
-        query_log_interval: 60s    # query log analysis (QAN)
-        max_query_log_rows: 10000
-        instances:
-          - name: "ch-main"
-            host: "clickhouse.{{ .Release.Namespace }}.svc.cluster.local"
-            http_port: 8123
-            native_port: 9000
-            username: "default"  # literal
-            password: "${TFO_AGENT_CH_PASSWORD}"
-            database: "telemetryflow_db"  # literal
-            connect_timeout: 10s
-            query_timeout: 30s
-            tags:
-              env: "${ENVIRONMENT}"
-              role: "primary"
-
-
     qan:
       enabled: true
       interval: 60s
@@ -609,6 +608,7 @@ tfoAgent:
       # stays inactive even with collectors.postgresql.instances defined.
       collectors:
         postgresql: true
+        clickhouse: true
       # TFO Platform QAN API — reachable via in-cluster service DNS
       endpoint: "http://tfo-backend:3100"
       api_key_id: "${TELEMETRYFLOW_API_KEY_ID}"
@@ -889,7 +889,7 @@ tfoCollector:
   name: tfo-collector
   image:
     repository: telemetryflow/telemetryflow-collector
-    tag: "1.3.0"
+    tag: "1.4.0"
     pullPolicy: Always
 
   mode: deployment
@@ -1028,22 +1028,17 @@ tfoCollector:
       # default — every collector replica scraping the control plane every 30s
       # exhausted ClickHouse + Redis on shared staging.
       # FULL OTEL profile: re-add the prometheus/k8s receiver and the
-      # metrics/k8s-prometheus pipeline. prometheusremotewrite/tfo kept.
+      # metrics/k8s-prometheus pipeline. prometheus_remote_write/tfo kept.
 
       # Infrastructure Prometheus scraper
-      # Scrapes redis_exporter, nats-exporter, postgres-exporter, clickhouse /metrics.
+      # Scrapes nats-exporter, postgres-exporter, clickhouse /metrics.
       # Targets use the exporter Service names created by templates/exporters/*.yaml.
       # Override targets per environment in manifest values files.
+      # NOTE: no redis/valkey exporter — the Redis StatefulSet was replaced by
+      # queue-valkey, which ships no :9121 metrics sidecar (see exporters below).
       prometheus/infra:
         config:
           scrape_configs:
-            - job_name: redis-exporter
-              scrape_interval: 30s
-              static_configs:
-                - targets: ["redis-exporter:9121"]
-                  labels:
-                    service: redis
-                    component: bullmq
             - job_name: nats-exporter
               scrape_interval: 30s
               static_configs:
@@ -1227,7 +1222,7 @@ tfoCollector:
       # Receives scraped K8s control-plane metrics (API Server, CoreDNS) from
       # the prometheus/k8s receiver and forwards them to TFO Platform's
       # POST /v2/prometheus/write endpoint → prometheus_metrics ClickHouse table.
-      prometheusremotewrite/tfo:
+      prometheus_remote_write/tfo:
         endpoint: "http://tfo-backend:3100/v2/prometheus/write"
         timeout: 30s
         tls:
@@ -1324,7 +1319,7 @@ tfoCollector:
 
   # -- Secrets to inject as envFrom (loaded by collector template for ${env:VAR} substitution)
   # The tfo-agent-secret provides TELEMETRYFLOW_API_KEY_ID + TELEMETRYFLOW_API_KEY_SECRET
-  # used by otlp_http/backend and prometheusremotewrite/tfo exporters for IngestionAuth.
+  # used by otlp_http/backend and prometheus_remote_write/tfo exporters for IngestionAuth.
   envFromSecrets:
     - name: tfo-agent-secret
 
@@ -1436,11 +1431,13 @@ tfoBackend:
     DB_LOGGING: "false"
     # Allow DB monitoring to connect to internal/private hosts (self-monitoring)
     DB_MONITORING_ALLOW_INTERNAL_HOSTS: "true"
-    # allowlist of internal DB hosts for connection-tests; preferred over legacy
+    # Allowlist of internal DB hosts for connection-tests; preferred over legacy
     # DB_MONITORING_ALLOW_INTERNAL_HOSTS; metadata IPs always blocked.
     DB_MONITORING_ALLOWED_INTERNAL_HOSTS: ""
-    # optional per-org anomaly-detection-rule cap; unset = 100
+    # optional per-org anomaly-detection-rule cap (scheduler DoS guard); unset = 100.
     AI_INTEL_MAX_DETECTION_RULES_PER_ORG: ""
+    # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
+    RETENTION_ARCHIVE_ALLOWED_BUCKETS: ""
     # ClickHouse
     CLICKHOUSE_HOST: "clickhouse"
     CLICKHOUSE_PORT: "8123"
@@ -1448,6 +1445,8 @@ tfoBackend:
     CLICKHOUSE_NATIVE_PORT: "9000"
     CLICKHOUSE_DB: "telemetryflow_db"
     CLICKHOUSE_USER: "tfo_admin"
+    # DB-monitoring rollup retention (days); applied at migration-apply time.
+    CLICKHOUSE_ROLLUP_TTL_DAYS: "7"
     # ClickHouse client-level timeout (seconds) — transport safety net for long-running queries
     CLICKHOUSE_REQUEST_TIMEOUT: "120"
     # ClickHouse ingestion tuning (async_insert)
@@ -1513,8 +1512,6 @@ tfoBackend:
     # Telemetry
     OTEL_SERVICE_NAME: "tfo-backend"
     OTEL_EXPORTER_OTLP_ENDPOINT: "http://tfo-collector:4318"
-    # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
-    RETENTION_ARCHIVE_ALLOWED_BUCKETS: ""
     # Logging
     LOG_LEVEL: "info"
     LOG_FORMAT: "json"
@@ -1550,10 +1547,12 @@ tfoBackend:
         - JWT_SECRET
         - JWT_REFRESH_SECRET
         - ENCRYPTION_KEY
-        - API_KEY_HASH_SECRET
         - MFA_ENCRYPTION_KEY
         - LLM_ENCRYPTION_KEY
+        # REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
         - ITSM_ENCRYPTION_KEY
+        # Optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY.
+        - API_KEY_HASH_SECRET
         - SESSION_SECRET
         - AUTH0_CLIENT_SECRET
         - RECAPTCHA_SECRET_KEY
@@ -1749,6 +1748,16 @@ tfoViz:
         root /usr/share/nginx/html;
         index index.html;
 
+        # Large JWTs (admin/super-admin carry many RBAC permissions) can push
+        # the Authorization: Bearer header past nginx's default 8k buffer,
+        # making nginx return 400 BEFORE proxying to the backend (empty backend
+        # logs; every /api route fails identically). Raise request + upstream
+        # header buffers so large bearer tokens fit.
+        large_client_header_buffers 4 32k;
+        proxy_buffer_size 16k;
+        proxy_buffers 8 16k;
+        proxy_busy_buffers_size 32k;
+
         # API proxy → tfo-backend (internal K8s DNS, telemetryflow namespace)
         location /api/ {
           proxy_pass http://tfo-backend.observability.svc.cluster.local:3100/api/;
@@ -1821,7 +1830,20 @@ tfoViz:
   #     TELEMETRYFLOW_BRAND_SHORT_NAME: "Acme"
   #     TELEMETRYFLOW_THEME_PRIMARY_COLOR: "#0d9488"
   #     TELEMETRYFLOW_THEME_ACCENT_COLOR: "#646cff"
-  env: {}
+  #   # Appearance defaults (initial only; user choice + Settings picker win):
+  #     TELEMETRYFLOW_THEME_MODE: "light"            # dark | light | system
+  #     TELEMETRYFLOW_COLOR_THEME_DARK: "one-dark-pro"  # palette for DARK mode  (One Dark Pro)
+  #     TELEMETRYFLOW_COLOR_THEME_LIGHT: "one-dark-pro" # palette for LIGHT mode (One Light Pro)
+  #     TELEMETRYFLOW_COLOR_THEME: "one-dark-pro"    # legacy single-palette fallback (both modes)
+  #     TELEMETRYFLOW_STAT_CARD_THEME: "hero-number" # default|classic|header-bar|overline|icon-tile|glass|spectrum-edge|telemetry-hud|gradient-header|minimal-framed|status-rail|hero-number
+  #     TELEMETRYFLOW_STAT_CARD_GRAPH: "none"        # none | line | bar | donut
+  env:
+    TELEMETRYFLOW_THEME_MODE: "light"                 # dark | light | system
+    TELEMETRYFLOW_COLOR_THEME: "one-dark-pro"         # one-dark-pro|one|monokai|one-monokai|github|dracula|night-owl|atom
+    TELEMETRYFLOW_COLOR_THEME_DARK: "one-dark-pro"    # palette for DARK mode (One Dark Pro)
+    TELEMETRYFLOW_COLOR_THEME_LIGHT: "one-dark-pro"   # palette for LIGHT mode (One Light Pro)
+    TELEMETRYFLOW_STAT_CARD_THEME: "hero-number"      # default|classic|header-bar|overline|icon-tile|glass|spectrum-edge|telemetry-hud|gradient-header|minimal-framed|status-rail|hero-number
+    TELEMETRYFLOW_STAT_CARD_GRAPH: "none"             # none | line | bar | donut
 
   livenessProbe:
     httpGet:
@@ -2456,6 +2478,17 @@ clickhouse:
         min_part_size: "10000000000"
         min_part_size_ratio: "0.01"
 
+    # S3 source-of-truth part storage (off by default; enable per-environment).
+    # When enabled, adds an S3 disk + local cache and redefines the 'default'
+    # storage policy S3-first. Credentials come from the node IAM instance role
+    # (use_environment_credentials) — no keys in config.
+    s3:
+      enabled: false
+      bucket: ""
+      endpoint: ""
+      region: "ap-southeast-1"
+      cacheMaxSize: "10Gi"
+
     # Query log settings
     queryLog:
       database: "system"
@@ -2488,21 +2521,21 @@ secrets:
     name: tfo-backend-secrets
     data:
       # Database
-      POSTGRES_PASSWORD: ""
-      CLICKHOUSE_PASSWORD: ""
-      REDIS_PASSWORD: ""
+      POSTGRES_PASSWORD: "changeme-pg-password"
+      CLICKHOUSE_PASSWORD: "changeme-ch-password"
+      REDIS_PASSWORD: "changeme-redis-password"
       # JWT / Session (generate with: openssl rand -base64 32)
-      JWT_SECRET: ""
-      JWT_REFRESH_SECRET: ""
-      SESSION_SECRET: ""
+      JWT_SECRET: "changeme-jwt-access-secret-min-32-chars"
+      JWT_REFRESH_SECRET: "changeme-jwt-refresh-secret-min-32-chars"
+      SESSION_SECRET: "changeme-session-secret-min-32-chars"
       # Encryption keys (generate with: openssl rand -hex 32)
-      ENCRYPTION_KEY: ""
-      # optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY
-      API_KEY_HASH_SECRET: ""
-      MFA_ENCRYPTION_KEY: ""
-      LLM_ENCRYPTION_KEY: ""
+      ENCRYPTION_KEY: "changeme-encryption-key-32-chars-hex"
+      MFA_ENCRYPTION_KEY: "changeme-mfa-key-32-chars-long-hex"
+      LLM_ENCRYPTION_KEY: "changeme-llm-encryption-key-32-chars"
       # REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
       ITSM_ENCRYPTION_KEY: ""
+      # Optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY.
+      API_KEY_HASH_SECRET: ""
   # -- Dedicated secret for TFO Agent credentials (separate from backend secrets)
       RECAPTCHA_SECRET_KEY: ""
       SMTP_USER: ""
@@ -2516,14 +2549,14 @@ secrets:
       # REQUIRED: Must match a valid API key created in TFO Platform > API Keys.
       # Format: tfk_ followed by 32-64 alphanumeric chars (e.g. tfk_abc123...)
       # Generate key ID: echo "tfk_$(openssl rand -hex 24)"
-      TELEMETRYFLOW_API_KEY_ID: ""
+      TELEMETRYFLOW_API_KEY_ID: "changeme-api-key-id"
       # Format: tfs_ followed by 32-64 alphanumeric chars (e.g. tfs_xyz789...)
       # Generate key secret: echo "tfs_$(openssl rand -hex 32)"
-      TELEMETRYFLOW_API_KEY_SECRET: ""
+      TELEMETRYFLOW_API_KEY_SECRET: "changeme-api-key-secret"
   redis:
     name: tfo-redis-secret
     data:
-      redis-password: ""
+      redis-password: "changeme-redis-password"
   valkey:
     name: tfo-valkey-secret
     data:
@@ -2531,17 +2564,17 @@ secrets:
   postgresql:
     name: tfo-postgresql-secret
     data:
-      postgres-password: ""
-      password: ""
-      replication-password: ""
+      postgres-password: "changeme-postgres-admin-password"
+      password: "changeme-pg-password"
+      replication-password: "changeme-replication-password"
   clickhouse:
     name: tfo-clickhouse-secret
     data:
-      password: ""
+      password: "changeme-ch-password"
   nats:
     name: tfo-nats-secret
     data:
-      nats-password: ""
+      nats-password: "changeme-nats-password"
 
 ##############################################################################
 # Infrastructure Exporters
@@ -2550,17 +2583,14 @@ secrets:
 # tfo-collector scrapes all enabled exporters via the prometheus/infra receiver.
 #
 # Prerequisites (already provided by sidecar configs in each StatefulSet):
-#   redis:      bullmq.redis.metrics.enabled=true    → redis_exporter   :9121
 #   nats:       nats.exporter.enabled=true           → nats-exporter    :7777
 #   postgresql: postgresql.metrics.enabled=true      → postgres-exporter:9187
 #   clickhouse: clickhouse.enabled=true              → built-in /metrics:9363
+# NOTE: no redis/valkey exporter — the Redis StatefulSet was replaced by
+# queue-valkey, which ships no :9121 metrics sidecar. The old exporters.redis
+# toggle + redis-exporter:9121 scrape job were removed (they pointed at nothing).
 ##############################################################################
 exporters:
-  redis:
-    enabled: true
-    name: redis-exporter
-    port: 9121
-
   nats:
     enabled: true
     name: nats-exporter
@@ -2618,7 +2648,7 @@ imagePullSecrets:
   ecr:
     enabled: false
     name: telemetryflow-ecr-secret
-    registry: ""              # e.g. {AWS_ACCOUNT_ID}.dkr.ecr.{AWS_DEFAULT_REGION}.amazonaws.com
+    registry: ""              # e.g. 112233445566.dkr.ecr.ap-southeast-1.amazonaws.com
     username: "AWS"           # fixed for ECR basic auth
     # password: ""            # output of: aws ecr get-login-password
     # email: ""
@@ -2628,3 +2658,26 @@ imagePullSecrets:
 ##############################################################################
 networkPolicies:
   enabled: false
+
+##############################################################################
+# Evicted-pod cleaner — sweeps terminal Evicted pods so dead rows don't pile
+# up in the namespace (K8s never garbage-collects them on its own).
+##############################################################################
+evictedPodCleaner:
+  # -- Enable the evicted-pod cleaner CronJob (namespace: global.namespace)
+  enabled: true
+  # -- Cron schedule — every 30 minutes by default
+  schedule: "*/30 * * * *"
+  image:
+    repository: alpine/k8s
+    tag: "1.29.10"
+    pullPolicy: IfNotPresent
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi

@@ -88,14 +88,9 @@ spec:
           protocol: TCP
         - port: 3100
           protocol: TCP
-    # Infrastructure Prometheus exporters (redis, nats, postgres, clickhouse)
-    - to:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: redis
-      ports:
-        - port: 9121
-          protocol: TCP
+    # Infrastructure Prometheus exporters (nats, postgres, clickhouse)
+    # NOTE: no redis/valkey :9121 egress — Redis was replaced by queue-valkey,
+    # which ships no metrics exporter sidecar.
     - to:
         - podSelector:
             matchLabels:

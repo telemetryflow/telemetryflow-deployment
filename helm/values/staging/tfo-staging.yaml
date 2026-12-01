@@ -268,7 +268,7 @@ tfoCollector:
           enabled: true
           num_consumers: 4   # staging: 4 consumers sufficient; 10 overwhelms single-replica backend
           queue_size: 5000
-      prometheusremotewrite/tfo:
+      prometheus_remote_write/tfo:
         endpoint: "http://tfo-backend.observability.svc.cluster.local:3100/v2/prometheus/write"
         timeout: 30s
         tls:
@@ -386,8 +386,9 @@ tfoBackend:
       nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
       nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
       nginx.ingress.kubernetes.io/websocket-services: "tfo-backend"
-      nginx.ingress.kubernetes.io/enable-cors: "true"
-      nginx.ingress.kubernetes.io/cors-allow-origin: "*"
+      # CORS handled solely by the app (CORS_ORIGIN) — ingress-level CORS
+      # duplicates Access-Control-Allow-Origin and browsers reject the
+      # duplicated header (Spectrio prod incident 2026-10-13).
     hosts:
       - host: api-staging.telemetryflow.id
         paths:
@@ -414,15 +415,21 @@ tfoBackend:
     LOGGER_TYPE: "winston"
     LOG_PRETTY_PRINT: "false"
     LOG_FILE_ENABLED: "false"
-    CORS_ORIGIN: "*"
-    # RUM ingestion kill-switch (off by default in the app; enabled here)
+    # Real UI origins only — "*" with credentials reflects ARBITRARY origins.
+    CORS_ORIGIN: "https://platform-staging.telemetryflow.id"
+
+    # ── RUM (Real User Monitoring) ───────────────────────────────────────────────
+    # Master kill-switch: without this the backend returns 503 on every
+    # POST /v1/rum/* and no browser RUM data is ingested (RUM page shows 0).
+    # RUM beacons POST straight to tfo-backend on this api host (ingress path:/);
+    # customer-origin CORS is owned per-app by the RUM guard (see main.ts /v1/rum).
     RUM_INGESTION_ENABLED: "true"
 
     # ── Service Identity (TelemetryFlow) ──────────────────────────────────────────
     # Source: .env-telemetryflow [7] BACKEND — OPENTELEMETRY CONFIGURATION
     OTEL_SERVICE_NAME: "telemetryflow-platform"
     SERVICE_NAMESPACE: "telemetryflow"
-    SERVICE_VERSION: "1.4.2"
+    SERVICE_VERSION: "2.6.0"
     SERVICE_TEAM: "platform"
     OTEL_ENABLED: "true"           # disabled — self-telemetry loop amplifies intra-cluster traffic in staging
     OTEL_LOGS_ENABLED: "true"      # disabled — log export doubles traffic when OTEL_ENABLED=true
@@ -514,10 +521,10 @@ tfoBackend:
 
     # ── DB Monitoring ───────────────────────────────────────────────────────────
     DB_MONITORING_ALLOW_INTERNAL_HOSTS: "true"
-    # allowlist of internal DB hosts for connection-tests; preferred over legacy
+    # Allowlist of internal DB hosts for connection-tests; preferred over legacy
     # DB_MONITORING_ALLOW_INTERNAL_HOSTS; metadata IPs always blocked.
     DB_MONITORING_ALLOWED_INTERNAL_HOSTS: ""
-    # optional per-org anomaly-detection-rule cap; unset = 100
+    # optional per-org anomaly-detection-rule cap (scheduler DoS guard); unset = 100.
     AI_INTEL_MAX_DETECTION_RULES_PER_ORG: ""
 
     # ── reCAPTCHA ────────────────────────────────────────────────────────────────
@@ -534,9 +541,14 @@ tfoBackend:
     REDIS_COMMAND_TIMEOUT: "5000"
     REDIS_CONNECT_TIMEOUT: "10000"
 
-    # ── Valkey (Cache Monitoring module) ──────────────────────────────────────
+    # ── Valkey (cache L2 + auth/session store + rate limiters) ────────────────
+    # cache-valkey Service listens on 6379. VALKEY_PORT is preferred over
+    # REDIS_PORT by the cache/auth/RUM/ingestion config, so it MUST match the
+    # real Service port — pointing it at an unopened port (was 6380) makes the
+    # auth store unreachable and, with fail-fast, surfaces as "An unexpected
+    # error occurred" on login (incident 2026-09-28, platform-demo).
     VALKEY_HOST: "cache-valkey.observability.svc.cluster.local"
-    VALKEY_PORT: "6380"
+    VALKEY_PORT: "6379"
     VALKEY_DB: "0"
 
     NATS_URL: "nats://nats.observability.svc.cluster.local:4222"
@@ -596,18 +608,20 @@ tfoBackend:
     APP_URL: "https://platform-staging.telemetryflow.id"
 
     # ── Telemetry Retention ────────────────────────────────────────────────────
-    TELEMETRY_METRICS_RETENTION_DAYS: "15"
-    TELEMETRY_LOGS_RETENTION_DAYS: "15"
-    TELEMETRY_TRACES_RETENTION_DAYS: "15"
     # RAW ClickHouse TTL (metrics/logs/traces/QAN). staging = 7 days.
     # Changing this re-applies only on fresh migrate — run
     # scripts/apply-clickhouse-retention.sh to ALTER a live table.
     TELEMETRY_RETENTION_DAYS: "7"
     # Total lifetime before permanent delete from the S3 archive (days from ingest).
-    # Must be > TELEMETRY_RETENTION_DAYS.
+    # Dormant until S3 tiering is enabled (clickhouse.config.s3.enabled + add
+    # CLICKHOUSE_S3_TIER_ENABLED: "true"); with tiering on → 7d hot local, then S3, then
+    # deleted at 30d. Must be > TELEMETRY_RETENTION_DAYS.
     TELEMETRY_ARCHIVE_RETENTION_DAYS: "30"
     # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
     RETENTION_ARCHIVE_ALLOWED_BUCKETS: ""
+    TELEMETRY_METRICS_RETENTION_DAYS: "15"
+    TELEMETRY_LOGS_RETENTION_DAYS: "15"
+    TELEMETRY_TRACES_RETENTION_DAYS: "15"
     TELEMETRY_AGGREGATION_ENABLED: "true"
     TELEMETRY_AGGREGATION_INTERVALS: "1m,5m,15m,1h,1d"
     TELEMETRY_BATCH_SIZE: "2000"
@@ -745,7 +759,7 @@ tfoViz:
       nginx.ingress.kubernetes.io/proxy-connect-timeout: "30"
       nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
       nginx.ingress.kubernetes.io/proxy-send-timeout: "1800"
-      nginx.ingress.kubernetes.io/enable-cors: "true"
+      # (CORS via app only — see backend ingress note)
     hosts:
       - host: platform-staging.telemetryflow.id
         paths:
@@ -761,6 +775,16 @@ tfoViz:
         server_name _;
         root /usr/share/nginx/html;
         index index.html;
+
+        # Large JWTs (admin/super-admin carry many RBAC permissions) can push
+        # the Authorization: Bearer header past nginx's default 8k buffer,
+        # making nginx return 400 BEFORE proxying to the backend (empty backend
+        # logs; every /api route fails identically). Raise request + upstream
+        # header buffers so large bearer tokens fit.
+        large_client_header_buffers 4 32k;
+        proxy_buffer_size 16k;
+        proxy_buffers 8 16k;
+        proxy_busy_buffers_size 32k;
 
         location /api/ {
           proxy_pass http://tfo-backend.observability.svc.cluster.local:3100/api/;
@@ -830,9 +854,9 @@ tfoViz:
     TELEMETRYFLOW_WS_URL: "wss://api-staging.telemetryflow.id/ws"
     TELEMETRYFLOW_OTLP_ENDPOINT: "https://api-staging.telemetryflow.id/v2"
     TELEMETRYFLOW_BASE_URL: "/"
-
     # ── Appearance Defaults (browser-exposed via runtime-config.js; SAFE, never secret) ──
     # Initial defaults only — a user's saved choice + in-app Settings → Appearance win.
+    # Values here are the TFO defaults; empty/invalid falls back to the same.
     TELEMETRYFLOW_THEME_MODE: "light"                 # dark | light | system
     TELEMETRYFLOW_COLOR_THEME: "one-dark-pro"         # one-dark-pro|one|monokai|one-monokai|github|dracula|night-owl|atom
     TELEMETRYFLOW_COLOR_THEME_DARK: "one-dark-pro"    # palette for DARK mode (One Dark Pro)
@@ -1135,7 +1159,9 @@ clickhouse:
 
   persistence:
     enabled: true
-    size: 50Gi
+    # Sized to retention: staging = 7 days. 7×~11 GB/day (zstd) = 77 GB + 10Gi
+    # s3_cache + ~30% headroom → ~124 GB → 150Gi. S3 = overflow + archive only.
+    size: 150Gi
     storageClass: ""
 
   auth:
@@ -1166,11 +1192,32 @@ clickhouse:
       parts_to_delay_insert: 50
       parts_to_throw_insert: 100
       max_parts_in_total: 100000
+      # Part < 100 MB disimpan compact (1 file) → jauh lebih sedikit objek S3
+      min_bytes_for_wide_part: "104857600"
 
     compression:
+      # zstd dari byte pertama; lz4 panas kecil, zstd(3) part besar → S3.
       - method: "lz4"
-        min_part_size: "1000000000"
-        min_part_size_ratio: "0.01"
+        min_part_size: "0"
+        min_part_size_ratio: "0"
+      - method: "zstd"
+        level: 3
+        min_part_size: "67108864"
+        min_part_size_ratio: "0.0"
+
+    # S3-backed part storage (hot-local gp3 → cold-S3 overflow). PREPARED but DISABLED.
+    # The staging bucket will live in a SEPARATE AWS account. To activate:
+    #   1. create bucket in THAT account, e.g. tfo-observability-<ACCOUNT_ID>-<region>-<suffix>
+    #   2. grant the ClickHouse node's IAM instance role s3:{Get,Put,List,Delete}Object
+    #      + s3:ListBucket on it (NO keys in config — use_environment_credentials).
+    #   3. fill bucket + endpoint below, confirm region, then set enabled: true.
+    # MUST be this deployment's OWN account/brand — never a demo or whitelabel bucket.
+    s3:
+      enabled: false
+      bucket: ""                                           # tfo-observability-<ACCOUNT_ID>-<region>-<suffix>
+      endpoint: ""                                         # https://<bucket>.s3.<region>.amazonaws.com/clickhouse/
+      region: "ap-southeast-1"                             # adjust to the target account's region
+      cacheMaxSize: "10Gi"                                 # keep well under the gp3 PVC size
 
   podDisruptionBudget:
     enabled: false
@@ -1215,33 +1262,83 @@ cacheRedis:
   nodeSelector:
     telemetryflow.io/role: workload
 
+# -- L2 cache (cache-valkey) raised to 1gb for staging to match VALKEY_MAX_MEMORY.
+#    allkeys-lru (self-evicting). Pod memory limit raised above maxmemory so the
+#    OS OOM killer can't fire before eviction engages.
+cacheValkey:
+  config:
+    maxmemory: "1gb"
+  resources:
+    limits:
+      memory: "1280Mi"
+
 ##############################################################################
-# Secrets — Staging: create: false
+# Secrets — TelemetryFlow credentials
+# Source: .env-telemetryflow [16] API KEYS, JWT & SESSION
 #
-# NEVER commit real secrets to this file. Provision all secrets BEFORE
-# deploying via external-secrets/Vault or manually:
-#
-#   bash scripts/generate-secrets.sh          # generates & creates k8s secrets
-#   kubectl create secret generic ...         # or create manually
-#
-# Required secrets: tfo-backend-secrets, tfo-agent-secret, tfo-redis-secret,
-# tfo-postgresql-secret, tfo-clickhouse-secret, tfo-nats-secret
+# WARNING: Secrets below are taken from .env-telemetryflow for demo use.
+#          MUST be rotated before granting external access.
+#          For production: set secrets.create=false and use external-secrets.
 ##############################################################################
 secrets:
-  create: false
+  create: true
 
   tfoBackend:
     name: tfo-backend-secrets
+    data:
+      # Database
+      POSTGRES_PASSWORD: "<CHANGE_ME>"
+      CLICKHOUSE_PASSWORD: "<CHANGE_ME>"
+      REDIS_PASSWORD: ""
+
+      # JWT Secrets — source: .env-telemetryflow [16]
+      JWT_SECRET: "<CHANGE_ME>"
+      JWT_REFRESH_SECRET: "<CHANGE_ME>"
+      SESSION_SECRET: "<CHANGE_ME>"
+
+      # Encryption Keys — source: .env-telemetryflow
+      ENCRYPTION_KEY: "<CHANGE_ME>"
+      MFA_ENCRYPTION_KEY: "<CHANGE_ME>"
+      LLM_ENCRYPTION_KEY: "<CHANGE_ME>"
+      # REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
+      ITSM_ENCRYPTION_KEY: "CHANGE_ME_run_openssl_rand_hex_32_for_itsm_key"
+      # Optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY.
+      API_KEY_HASH_SECRET: ""
+      AUTH0_CLIENT_SECRET: ""
+
   tfoAgent:
     name: tfo-agent-secret
+    data:
+      # Agent API Keys — source: .env-telemetryflow [4] AUTHENTICATION & SSO
+      TELEMETRYFLOW_API_KEY_ID: "<CHANGE_ME>"
+      TELEMETRYFLOW_API_KEY_SECRET: "<CHANGE_ME>"
+      # DB Monitoring / QAN collector credentials — consumed by the agent config
+      # (collectors.postgresql/clickhouse instances via ${TFO_AGENT_PG_PASSWORD} /
+      # ${TFO_AGENT_CH_PASSWORD}). Must match the postgresql/clickhouse passwords.
+      TFO_AGENT_PG_PASSWORD: "<CHANGE_ME>"
+      TFO_AGENT_CH_PASSWORD: "<CHANGE_ME>"
+
   redis:
     name: tfo-redis-secret
+    data:
+      redis-password: ""
+
   postgresql:
     name: tfo-postgresql-secret
+    data:
+      postgres-password: "<CHANGE_ME>"
+      password: "<CHANGE_ME>"
+      replication-password: "<CHANGE_ME>"
+
   clickhouse:
     name: tfo-clickhouse-secret
+    data:
+      password: "<CHANGE_ME>"
+
   nats:
     name: tfo-nats-secret
+    data:
+      nats-password: ""
 
 ##############################################################################
 # Network Policies — disabled in staging for easier debugging

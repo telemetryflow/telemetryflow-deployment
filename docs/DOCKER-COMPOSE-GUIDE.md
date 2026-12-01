@@ -139,7 +139,7 @@ The `.env` file controls all service configuration. Key variables:
 
 | Variable                    | Default          | Description             |
 | --------------------------- | ---------------- | ----------------------- |
-| `TFO_COLLECTOR_VERSION`     | `1.2.1`          | Collector image tag     |
+| `TFO_COLLECTOR_VERSION`     | `1.4.0`          | Collector image tag     |
 | `TFO_COLLECTOR_IP`          | `172.151.151.30` | Bridge network IP       |
 | `OTEL_GRPC_PORT`            | `4317`           | OTLP gRPC port          |
 | `OTEL_HTTP_PORT`            | `4318`           | OTLP HTTP port          |

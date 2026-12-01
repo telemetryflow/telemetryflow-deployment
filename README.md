@@ -7,7 +7,7 @@
 
   <h3>TelemetryFlow Deployment</h3>
 
-[![Version](https://img.shields.io/badge/Version-2.0.0-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-2.6.0-orange.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat&logo=docker)](https://hub.docker.com/r/telemetryflow/telemetryflow-platform)
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&style=flat-square)](https://go.dev/)
@@ -17,7 +17,7 @@
 [![NATS](https://img.shields.io/badge/NATS-2-27AAE1?logo=nats.io&style=flat-square)](https://nats.io/)
 [![RKE2](https://img.shields.io/badge/RKE2-%3E%3D1.36-orange?style=flat-square)](https://docs.rke2.io/)
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-%3E%3D1.36-326CE5?logo=kubernetes&style=flat-square)](https://kubernetes.io/)
-[![Helm](https://img.shields.io/badge/Helm%20Chart-v2.1.0-0F1689?logo=helm&style=flat-square)](https://helm.sh/)
+[![Helm](https://img.shields.io/badge/Helm%20Chart-v2.1.1-0F1689?logo=helm&style=flat-square)](https://helm.sh/)
 [![Ansible](https://img.shields.io/badge/Ansible-%3E%3D2.16-000000?logo=ansible&style=flat-square)](https://www.ansible.com/)
 
 <center>Production-Ready Infrastructure & Deployment Standards for the

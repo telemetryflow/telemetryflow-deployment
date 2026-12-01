@@ -202,6 +202,21 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.secrets.tfoAgent.name }}
                   key: TELEMETRYFLOW_API_KEY_SECRET
+            # DB Monitoring / QAN collector credentials — referenced by the agent
+            # config (collectors.postgresql/clickhouse instances). optional so
+            # overlays that don't define them don't block agent startup.
+            - name: TFO_AGENT_PG_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.tfoAgent.name }}
+                  key: TFO_AGENT_PG_PASSWORD
+                  optional: true
+            - name: TFO_AGENT_CH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.tfoAgent.name }}
+                  key: TFO_AGENT_CH_PASSWORD
+                  optional: true
             # Per-workload collector toggles (override YAML config)
             - name: TELEMETRYFLOW_NODE_EXPORTER_ENABLED
               value: "true"

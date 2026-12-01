@@ -8,7 +8,7 @@
 # --------------------------------------------------------------------------
 #  AWS Account / Region
 # --------------------------------------------------------------------------
-aws_region                      = "{AWS_DEFAULT_REGION}"
+aws_region                      = "ap-southeast-1"
 aws_account_id_destination      = "112233445566"
 aws_account_profile_destination = "TFO-TF-User-Executor"
 

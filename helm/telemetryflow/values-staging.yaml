@@ -1,0 +1,268 @@
+##############################################################################
+# TelemetryFlow Helm Values — STAGING OVERRIDE
+#
+# Environment : staging (Spectrio)
+# Cluster     : SPECTRIO-STAGING-EKS-DevOps-Tools
+# Namespace   : telemetryflow
+# Region      : us-west-2 (Oregon)
+#
+# PURPOSE
+# -------
+# Overrides values.yaml specifically for staging to fix cross-AZ data
+# transfer cost. Core strategy: pin all stateful services and the backend
+# to us-west-2c via nodeSelector, disable HA features not needed in staging.
+#
+# USAGE
+# -----
+#   helm upgrade --install tfo-platform . \
+#     -f values.yaml \
+#     -f values-staging.yaml \
+#     -n observability
+#
+# COST IMPACT (estimated)
+# -----------------------
+#   nodeSelector AZ pinning   → ~75% reduction
+#   redis-replica disabled    → ~20% reduction
+#   tfo-viz scaled to 1       →  ~2% reduction
+#   OTEL self-telemetry off   →  ~8% reduction
+#   Total                     → ~80–90% reduction
+##############################################################################
+
+global:
+  environment: staging
+  clusterName: telemetryflow-staging
+
+  # -- Target AZ for all stateful services and backend.
+  # All pods with nodeSelector referencing this key will land in the same AZ,
+  # eliminating cross-AZ traffic between backend and its dependencies.
+  # Confirmed AZ from: kubectl get nodes --show-labels | grep topology.kubernetes.io/zone
+  targetZone: ap-southeast-1
+
+##############################################################################
+# TFO Backend — Pin to us-west-2c (same AZ as PostgreSQL, Redis, Collector)
+##############################################################################
+tfoBackend:
+  replicas: 1
+
+  # -- Force backend to us-west-2c so all DB/cache/queue calls stay within AZ.
+  # Without this, backend lands in us-west-2b while all its dependencies are
+  # in us-west-2c — every request crosses AZ and incurs DataTransfer charges.
+  nodeSelector:
+    topology.kubernetes.io/zone: us-west-2c
+
+  # -- Co-locate with stateful services as a soft preference (belt + suspenders).
+  # nodeSelector already enforces the zone; podAffinity adds weight toward the
+  # specific nodes where postgresql and redis-master are running.
+  affinity:
+    podAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            labelSelector:
+              matchExpressions:
+                - key: app.kubernetes.io/name
+                  operator: In
+                  values:
+                    - postgresql
+                    - redis
+                    - tfo-collector
+            topologyKey: topology.kubernetes.io/zone
+
+  # -- Staging env overrides: disable self-telemetry loop and reduce flush aggressiveness.
+  # OTEL_ENABLED=true in staging creates a feedback loop — every backend request
+  # generates a trace that is exported to tfo-collector (cross-AZ), which forwards
+  # back to backend, which generates another trace. Disabling cuts this amplification.
+  env:
+    NODE_ENV: staging
+    DB_MONITORING_ALLOW_INTERNAL_HOSTS: "true"
+    # Allowlist of internal DB hosts for connection-tests; preferred over legacy
+    # DB_MONITORING_ALLOW_INTERNAL_HOSTS; metadata IPs always blocked.
+    DB_MONITORING_ALLOWED_INTERNAL_HOSTS: ""
+    # optional per-org anomaly-detection-rule cap (scheduler DoS guard); unset = 100.
+    AI_INTEL_MAX_DETECTION_RULES_PER_ORG: ""
+    # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
+    RETENTION_ARCHIVE_ALLOWED_BUCKETS: ""
+    # Disable self-observability loop (main traffic amplifier in staging)
+    OTEL_ENABLED: "false"
+    OTEL_LOGS_ENABLED: "false"
+    # Reduce flush frequency (was 2s → 10s for ClickHouse, 5s → 30s for telemetry)
+    CLICKHOUSE_FLUSH_INTERVAL: "10000"
+    TELEMETRY_FLUSH_INTERVAL: "30000"
+    # ClickHouse ingestion tuning (async_insert)
+    CH_ASYNC_INSERT: "1"
+    CH_WAIT_FOR_ASYNC_INSERT: "1"
+    CH_ASYNC_BUSY_TIMEOUT_MS: "1000"
+    CH_ASYNC_MAX_DATA_SIZE: "10000000"
+    # Limit real-time streaming to metrics only (not logs+traces)
+    TELEMETRY_REALTIME_TYPES: "metrics"
+    # Reduce BullMQ concurrency and rate limit for staging workload
+    QUEUE_OTLP_CONCURRENCY: "3"
+    QUEUE_TELEMETRY_CONCURRENCY: "3"
+    QUEUE_ALERTS_CONCURRENCY: "2"
+    QUEUE_NOTIFICATIONS_CONCURRENCY: "1"
+    QUEUE_OTLP_RATE_LIMIT: "100"
+    # BullMQ dead-letter queue (park jobs that exhaust retries for inspection/replay)
+    QUEUE_DLQ_ENABLED: "true"
+    # Disable pretty-print logging (reduces log payload size)
+    LOG_LEVEL: "info"
+    LOG_PRETTY_PRINT: "false"
+
+##############################################################################
+# TFO Collector — Pin to us-west-2c (already there — prevent drift on reschedule)
+##############################################################################
+tfoCollector:
+  nodeSelector:
+    topology.kubernetes.io/zone: us-west-2c
+
+##############################################################################
+# TFO Viz — Single replica in staging (no HA needed)
+# Two replicas cause double health-check traffic and split across AZs.
+##############################################################################
+tfoViz:
+  replicas: 1
+
+  nodeSelector:
+    topology.kubernetes.io/zone: us-west-2c
+
+##############################################################################
+# BullMQ (Redis) — Disable replica, pin master to us-west-2c
+#
+# redis-master (us-west-2c) → redis-replica (us-west-2b) is HIGH-volume
+# continuous replication traffic. No HA is needed in staging.
+##############################################################################
+bullmq:
+  redis:
+    architecture: "standalone"  # was "replication" — disables redis-replica StatefulSet
+
+    master:
+      replicas: 1
+      nodeSelector:
+        topology.kubernetes.io/zone: us-west-2c
+  resources:
+    # memory_limiter (80%) must stay well above peak pipeline usage —
+    # smaller limits caused "data refused due to high memory usage" → HTTP 500
+    # to agents.
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "2Gi"
+
+    replica:
+      # Set to 0 — no cross-AZ replication in staging.
+      # redis-master (2c) → redis-replica (2b) was ~20% of total DataTransfer cost.
+      replicas: 0
+
+  # -- Reduce queue workers for staging load
+  queues:
+    otlpIngestion:
+      workers: 3
+      concurrency: 2
+      rateLimit:
+        max: 100
+        duration: 1000
+    alertEvaluation:
+      workers: 2
+      concurrency: 1
+    aggregation:
+      workers: 1
+      concurrency: 1
+    notification:
+      workers: 2
+      concurrency: 1
+
+##############################################################################
+# Cache Redis — Pin to us-west-2c
+# backend → cache-redis was MEDIUM cross-AZ traffic (every cache lookup).
+##############################################################################
+cacheRedis:
+  nodeSelector:
+    topology.kubernetes.io/zone: us-west-2c
+
+  # -- Reduce memory limit for staging
+  config:
+    maxmemory: "256mb"
+    maxmemory-policy: "allkeys-lru"
+
+##############################################################################
+# NATS — Single node in staging (disable cluster mode)
+#
+# nats-0 (us-west-2a) ↔ nats-1 (us-west-2c) cluster gossip was generating
+# MEDIUM cross-AZ traffic. Single node eliminates inter-node sync entirely.
+##############################################################################
+nats:
+  replicas: 1
+
+  nodeSelector:
+    topology.kubernetes.io/zone: us-west-2c
+
+  config:
+    cluster:
+      # Disable cluster mode — single NATS node is sufficient for staging.
+      # Cluster mode with 2 nodes across AZs generates continuous gossip traffic.
+      enabled: false
+      replicas: 1
+    jetstream:
+      enabled: true
+      memoryStore:
+        maxSize: "128Mi"
+      fileStore:
+        maxSize: "512Mi"
+
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+
+##############################################################################
+# PostgreSQL — Pin to us-west-2c, no read replica needed in staging
+#
+# backend (2b) → postgresql-primary (2c) was #1 cross-AZ traffic source.
+# With backend now in 2c, this becomes same-AZ after nodeSelector is applied.
+##############################################################################
+postgresql:
+  primary:
+    nodeSelector:
+      topology.kubernetes.io/zone: us-west-2c
+    resources:
+      requests:
+        cpu: "250m"
+        memory: "512Mi"
+      limits:
+        cpu: "1"
+        memory: "2Gi"
+    persistence:
+      size: 20Gi    # reduced from 50Gi for staging
+
+  readReplicas:
+    # No read replicas in staging — they would just add cross-AZ if placed elsewhere.
+    replicas: 0
+    nodeSelector:
+      topology.kubernetes.io/zone: us-west-2c
+
+##############################################################################
+# ClickHouse — Pin to us-west-2c
+#
+# ClickHouse is currently in us-west-2b. After backend moves to us-west-2c,
+# ClickHouse becomes a cross-AZ dependency. Pin it to 2c.
+# NOTE: EBS PVC is AZ-bound — delete pod after applying to trigger reschedule.
+#   kubectl delete pod clickhouse-shard0-0 -n observability
+##############################################################################
+clickhouse:
+  nodeSelector:
+    topology.kubernetes.io/zone: us-west-2c
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "1Gi"
+    limits:
+      cpu: "1"
+      memory: "2Gi"
+
+  persistence:
+    size: 20Gi    # reduced from 50Gi for staging

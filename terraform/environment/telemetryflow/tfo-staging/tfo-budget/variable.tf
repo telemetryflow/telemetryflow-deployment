@@ -15,7 +15,7 @@
 variable "aws_region" {
   description = "The AWS region"
   type        = string
-  default     = "{AWS_DEFAULT_REGION}"
+  default     = "ap-southeast-1"
 }
 
 variable "aws_account_id_destination" {

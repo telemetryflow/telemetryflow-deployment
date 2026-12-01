@@ -7,7 +7,7 @@
 
   <h3>TelemetryFlow Deployment</h3>
 
-[![Version](https://img.shields.io/badge/Version-2.0.0-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-2.6.1-orange.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Docker Ready](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat&logo=docker)](https://hub.docker.com/r/telemetryflow/telemetryflow-platform)
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&style=flat-square)](https://go.dev/)
@@ -17,7 +17,7 @@
 [![NATS](https://img.shields.io/badge/NATS-2-27AAE1?logo=nats.io&style=flat-square)](https://nats.io/)
 [![RKE2](https://img.shields.io/badge/RKE2-%3E%3D1.36-orange?style=flat-square)](https://docs.rke2.io/)
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-%3E%3D1.36-326CE5?logo=kubernetes&style=flat-square)](https://kubernetes.io/)
-[![Helm](https://img.shields.io/badge/Helm%20Chart-v2.1.0-0F1689?logo=helm&style=flat-square)](https://helm.sh/)
+[![Helm](https://img.shields.io/badge/Helm%20Chart-v2.1.2-0F1689?logo=helm&style=flat-square)](https://helm.sh/)
 [![Ansible](https://img.shields.io/badge/Ansible-%3E%3D2.16-000000?logo=ansible&style=flat-square)](https://www.ansible.com/)
 
 <center>Production-Ready Infrastructure & Deployment Standards for the
@@ -33,6 +33,80 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [2.6.1] - 2026-11-22
+
+### Changed
+
+- **TFO-Collector `1.3.1` → `1.4.0`** pinned across every deployment surface:
+  Helm `helm/telemetryflow` (`image.tag`), all five `manifest/*.yaml` overlays
+  (staging/production/demo/eks-staging/eks-production), `docker-compose.yml`
+  (env default), Ansible (`group_vars/all.yml`, `roles/tfo_collector/defaults`),
+  the operator sample, the 3-VM `docker-compose/` installer (node compose +
+  `install-node.sh` + `.env.defaults`), and `.env.example`.
+  The bump corresponds to the collector's OTel base upgrade (0.152 → 0.165) and
+  the security advisories it closes.
+- Docs: fixed stale collector refs — `OPERATOR-GUIDE.md` (`tfo-collector:1.4.2`
+  → `telemetryflow-collector:1.4.0`, also correcting the image name) and
+  `DOCKER-COMPOSE-GUIDE.md` (`TFO_COLLECTOR_VERSION` example `1.2.1` → `1.4.0`).
+- Badge: repo Version `2.6.0` → `2.6.1`.
+
+> The `telemetryflow/telemetryflow-collector:1.4.0` image must be built and
+> pushed from the collector repo before these pins are deployed.
+
+## [2.6.0] - 2026-11-22
+
+### Changed
+
+- **TFO-Agent `1.3.5`/`1.3.6` → `1.3.7`** pinned across every deployment surface:
+  `.env.example` (`TFO_AGENT_VERSION`), `docker-compose.yml` (image + env default),
+  both Helm charts (`helm/telemetryflow`, `helm/tfo-agent` → `image.tag`),
+  Ansible (`group_vars/all.yml`, `roles/tfo_agent_binary/defaults` — was `latest`),
+  and the operator sample.
+- **TFO-Collector pinned to `1.3.1`** everywhere: the operator sample was stale at
+  `1.2.1` (→ `1.3.1`) and Ansible `group_vars/all.yml` was `latest` (→ `1.3.1`);
+  all other surfaces were already `1.3.1`.
+- Refreshed the stale agent-image RCA comment in both Helm `values.yaml` — the
+  1.3.1 instability (`RCA-20260828-001`) is historical and resolved upstream; the
+  pin is now the current release.
+- Badge: repo Version `2.0.2` → `2/5`.
+
+## [2.0.2] - 2026-11-21
+
+### Changed
+
+- **Platform `appVersion` `2.5.8` → `2.6.0`** across both charts
+  (`helm/telemetryflow`, `helm/tfo-agent`), tracking the platform monolith 2.6.0
+  release (Error Tracking / TFO-Sentry + Deployment Tracking groundwork).
+- **Chart versions patch-bumped** for the appVersion change: `telemetryflow`
+  `2.1.1` → `2.1.2`, `tfo-agent` `1.0.1` → `1.0.2`.
+- **`SERVICE_VERSION` aligned to `2.6.0`** in all env values — demo and production
+  (`2.5.8` → `2.6.0`) and **staging (`1.4.2` → `2.6.0`, was stale)**.
+- Ansible guide + deploy/update script examples updated to `2.6.0`.
+- Badges: repo Version `2.0.1` → `2.0.2`, Helm Chart `v2.1.1` → `v2.1.2`.
+
+> Image tags in values remain `latest` (unpinned) by design; pin to `2.6.0` per
+> environment via `--set tfoBackend.image.tag=2.6.0` when cutting a release.
+
+## [2.0.1] - 2026-10-04
+
+### Changed
+
+- **TFO-Agent bumped `1.3.3` → `1.3.5`** across every deployment surface: Helm
+  values (`helm/telemetryflow`, `helm/tfo-agent`), `manifest/tfo-demo.yaml`,
+  `ansible/group_vars/all.yml`, the operator (controller defaults, sample CR,
+  README), `docker-compose.yml`, and `.env.example` (`TFO_AGENT_VERSION`). Agent
+  1.3.5 ships database-collector version compatibility (PostgreSQL 14-18, MySQL
+  8.4, MongoDB 7.0, TimescaleDB 2.x, SQL Server 2016).
+- Helm charts bumped: `telemetryflow` `2.1.0` → `2.1.1`, `tfo-agent` `1.0.0` →
+  `1.0.1` (agent image tag change).
+
+### Operations note
+
+- The PostgreSQL self-monitoring (QAN) requires `shared_preload_libraries =
+  'pg_stat_statements'`; the `postgresql` chart already ships this via the
+  statefulset args (`-c shared_preload_libraries=pg_stat_statements`).
+
 
 ## [2.0.0] - 2026-09-12
 
@@ -72,7 +146,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Security-group descriptions rejected by AWS (em-dash) → ASCII
 - ansible-k8s: `service-ccidr` typo in RKE2 config template; `roles/common/vars/main.yml` silently overriding role defaults; `tfo-agent-secret` pre-check for production deploys
 - ansible (VM): undefined `{{ environment }}` in ~10 templates — now aliases `deployment_environment`
-- Inventory (ansible-k8s): duplicate worker-01 IP, non-existent worker-03, password auth → key auth (`keys/tfo-example-demo.pem`, `{{ inventory_dir }}`-relative), Debian user `admin`; SSH key unstaged from git and ignored (`*.pem`, `keys/`)
+- Inventory (ansible-k8s): duplicate worker-01 IP, non-existent worker-03, password auth → key auth (`keys/tfo-rke2-demo-key.pem`, `{{ inventory_dir }}`-relative), Debian user `admin`; SSH key unstaged from git and ignored (`*.pem`, `keys/`)
 
 ## [1.5.0] - 2026-06-19
 

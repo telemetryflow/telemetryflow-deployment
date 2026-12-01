@@ -149,6 +149,18 @@ spec:
         - name: postgresql
           image: "{{ .Values.postgresql.image.repository }}:{{ .Values.postgresql.image.tag }}"
           imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          # Load pg_stat_statements at server start so QAN (Query Analytics) can
+          # collect query stats. Must be a shared_preload_library — CREATE EXTENSION
+          # alone is not enough. Args begin with "postgres" so the official image
+          # entrypoint still runs initdb/setup before exec'ing the server.
+          args:
+            - "postgres"
+            - "-c"
+            - "shared_preload_libraries=pg_stat_statements"
+            - "-c"
+            - "pg_stat_statements.track=all"
+            - "-c"
+            - "pg_stat_statements.max=10000"
           env:
             - name: POSTGRES_DB
               value: {{ .Values.postgresql.auth.database }}

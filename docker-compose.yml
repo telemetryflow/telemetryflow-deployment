@@ -3,9 +3,9 @@
 # =============================================================================
 #
 # PROFILES:
-#   core        - Infrastructure services (Postgres, ClickHouse, Redis, NATS)
-#                 plus backend and frontend
-#   monitoring  - OpenTelemetry Collector, TFO-Agent
+#   core        - Infrastructure (Postgres, ClickHouse, Valkey, queue-Valkey,
+#                 Redis, NATS) plus backend and frontend
+#   monitoring  - OpenTelemetry Collector, TFO-Agent, Jaeger
 #   tools       - Portainer management UI
 #   all         - Everything: core + monitoring + tools
 #   all-in      - Core with OTEL-instrumented backend/frontend variants
@@ -119,8 +119,67 @@ services:
         soft: 262144
         hard: 262144
 
+  # Valkey — DEFAULT L2 cache provider (Redis-compatible, open-source).
+  # CACHE_L2_PROVIDER=valkey (default). The redis service below is kept only as
+  # the session store + optional cache fallback, mirroring the monolith compose.
+  valkey:
+    image: valkey/valkey:${VALKEY_VERSION:-9-alpine}
+    profiles: ["core", "all"]
+    container_name: ${VALKEY_CONTAINER_NAME:-telemetryflow-valkey}
+    restart: unless-stopped
+    command: >
+      valkey-server
+      --requirepass ${VALKEY_PASSWORD:-}
+      --maxmemory ${VALKEY_MAXMEMORY:-512mb}
+      --maxmemory-policy allkeys-lru
+      --appendonly yes
+      --appendfsync everysec
+    ports:
+      - "${VALKEY_PORT:-6380}:6379"
+    volumes:
+      - ${VOLUMES_BASE_PATH:-./volumes}/valkey/data:/data
+    networks:
+      telemetryflow_platform_net:
+        ipv4_address: ${VALKEY_IP:-172.151.151.51}
+    healthcheck:
+      test: ["CMD", "valkey-cli", "-a", "${VALKEY_PASSWORD:-}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  # queue-valkey — dedicated BullMQ backing store (noeviction, so queued jobs
+  # are NEVER evicted under memory pressure). Mirrors the monolith/helm service.
+  queue-valkey:
+    image: valkey/valkey:${VALKEY_VERSION:-9-alpine}
+    profiles: ["core", "all"]
+    container_name: ${QUEUE_VALKEY_CONTAINER_NAME:-telemetryflow-queue-valkey}
+    restart: unless-stopped
+    command: >
+      valkey-server
+      --requirepass ${VALKEY_PASSWORD:-}
+      --maxmemory ${QUEUE_VALKEY_MAXMEMORY:-512mb}
+      --maxmemory-policy noeviction
+      --appendonly yes
+      --appendfsync everysec
+    ports:
+      - "${QUEUE_VALKEY_PORT:-6381}:6379"
+    volumes:
+      - ${VOLUMES_BASE_PATH:-./volumes}/queue-valkey/data:/data
+    networks:
+      telemetryflow_platform_net:
+        ipv4_address: ${QUEUE_VALKEY_IP:-172.151.151.52}
+    healthcheck:
+      test: ["CMD", "valkey-cli", "-a", "${VALKEY_PASSWORD:-}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  # Redis — session store + optional L2 cache fallback (CACHE_L2_PROVIDER=redis).
+  # Valkey (above) is the default cache; BullMQ uses queue-valkey.
   redis:
-    image: redis:${REDIS_VERSION:-7-alpine}
+    image: redis:${REDIS_VERSION:-8-alpine}
     profiles: ["core", "all"]
     container_name: ${REDIS_CONTAINER_NAME:-telemetryflow-redis}
     restart: unless-stopped
@@ -197,15 +256,33 @@ services:
       REDIS_HOST: ${REDIS_IP:-172.151.151.50}
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_SESSION_DB: 0
+      # Valkey — default L2 cache provider (Redis-compatible)
+      VALKEY_HOST: ${VALKEY_IP:-172.151.151.51}
+      VALKEY_PORT: 6379
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:-}
+      VALKEY_DB: ${VALKEY_DB:-0}
+      CACHE_L2_PROVIDER: ${CACHE_L2_PROVIDER:-valkey}
+      CACHE_L1_ENABLED: ${CACHE_L1_ENABLED:-true}
+      CACHE_L2_ENABLED: ${CACHE_L2_ENABLED:-true}
+      CACHE_KEY_PREFIX: ${CACHE_KEY_PREFIX:-tf:cache:}
+      # BullMQ — dedicated queue-valkey (noeviction). VALKEY_* keys preferred;
+      # REDIS_* kept as compat and also pointed at queue-valkey.
+      BULLMQ_VALKEY_HOST: ${QUEUE_VALKEY_IP:-172.151.151.52}
+      BULLMQ_VALKEY_PORT: 6379
+      BULLMQ_VALKEY_DB: ${BULLMQ_VALKEY_DB:-1}
+      BULLMQ_REDIS_HOST: ${QUEUE_VALKEY_IP:-172.151.151.52}
+      BULLMQ_REDIS_PORT: 6379
+      BULLMQ_REDIS_DB: ${BULLMQ_REDIS_DB:-1}
       NATS_URL: nats://${NATS_IP:-172.151.151.55}:4222
       JWT_SECRET: ${JWT_SECRET:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
       LLM_ENCRYPTION_KEY: ${LLM_ENCRYPTION_KEY:-}
-      API_KEY: ${API_KEY:-}
-      # optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY
-      API_KEY_HASH_SECRET: ${API_KEY_HASH_SECRET:-}
       # REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
       ITSM_ENCRYPTION_KEY: ${ITSM_ENCRYPTION_KEY:-}
+      # Optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY.
+      API_KEY_HASH_SECRET: ${API_KEY_HASH_SECRET:-}
+      API_KEY: ${API_KEY:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:${FRONTEND_PORT:-8080}}
       RUM_INGESTION_ENABLED: ${RUM_INGESTION_ENABLED:-false}
     ports:
@@ -221,6 +298,10 @@ services:
       clickhouse:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      queue-valkey:
         condition: service_healthy
       nats:
         condition: service_healthy
@@ -252,15 +333,33 @@ services:
       REDIS_HOST: ${REDIS_IP:-172.151.151.50}
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_SESSION_DB: 0
+      # Valkey — default L2 cache provider (Redis-compatible)
+      VALKEY_HOST: ${VALKEY_IP:-172.151.151.51}
+      VALKEY_PORT: 6379
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:-}
+      VALKEY_DB: ${VALKEY_DB:-0}
+      CACHE_L2_PROVIDER: ${CACHE_L2_PROVIDER:-valkey}
+      CACHE_L1_ENABLED: ${CACHE_L1_ENABLED:-true}
+      CACHE_L2_ENABLED: ${CACHE_L2_ENABLED:-true}
+      CACHE_KEY_PREFIX: ${CACHE_KEY_PREFIX:-tf:cache:}
+      # BullMQ — dedicated queue-valkey (noeviction). VALKEY_* keys preferred;
+      # REDIS_* kept as compat and also pointed at queue-valkey.
+      BULLMQ_VALKEY_HOST: ${QUEUE_VALKEY_IP:-172.151.151.52}
+      BULLMQ_VALKEY_PORT: 6379
+      BULLMQ_VALKEY_DB: ${BULLMQ_VALKEY_DB:-1}
+      BULLMQ_REDIS_HOST: ${QUEUE_VALKEY_IP:-172.151.151.52}
+      BULLMQ_REDIS_PORT: 6379
+      BULLMQ_REDIS_DB: ${BULLMQ_REDIS_DB:-1}
       NATS_URL: nats://${NATS_IP:-172.151.151.55}:4222
       JWT_SECRET: ${JWT_SECRET:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
       LLM_ENCRYPTION_KEY: ${LLM_ENCRYPTION_KEY:-}
-      API_KEY: ${API_KEY:-}
-      # optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY
-      API_KEY_HASH_SECRET: ${API_KEY_HASH_SECRET:-}
       # REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
       ITSM_ENCRYPTION_KEY: ${ITSM_ENCRYPTION_KEY:-}
+      # Optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY.
+      API_KEY_HASH_SECRET: ${API_KEY_HASH_SECRET:-}
+      API_KEY: ${API_KEY:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:${FRONTEND_PORT:-8080}}
       RUM_INGESTION_ENABLED: ${RUM_INGESTION_ENABLED:-false}
     ports:
@@ -276,6 +375,10 @@ services:
       clickhouse:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      queue-valkey:
         condition: service_healthy
       nats:
         condition: service_healthy
@@ -330,7 +433,7 @@ services:
   # ===========================================================================
 
   tfo-collector:
-    image: telemetryflow/telemetryflow-collector:${TFO_COLLECTOR_VERSION:-1.2.1}
+    image: telemetryflow/telemetryflow-collector:${TFO_COLLECTOR_VERSION:-1.4.0}
     profiles: ["monitoring", "all", "all-in"]
     container_name: ${TFO_COLLECTOR_CONTAINER_NAME:-telemetryflow-collector}
     restart: unless-stopped
@@ -353,12 +456,12 @@ services:
         ipv4_address: ${TFO_COLLECTOR_IP:-172.151.151.30}
 
   tfo-agent:
-    image: telemetryflow/telemetryflow-agent:${TFO_AGENT_VERSION:-1.2.1}
+    image: telemetryflow/telemetryflow-agent:${TFO_AGENT_VERSION:-1.3.7}
     profiles: ["monitoring", "all"]
     container_name: ${TFO_AGENT_CONTAINER_NAME:-telemetryflow-agent}
     restart: unless-stopped
     environment:
-      TFO_AGENT_VERSION: ${TFO_AGENT_VERSION:-1.2.0}
+      TFO_AGENT_VERSION: ${TFO_AGENT_VERSION:-1.3.7}
       TFO_COLLECTOR_URL: http://${TFO_COLLECTOR_IP:-172.151.151.30}:4317
       TFO_AGENT_SCRAPE_INTERVAL: ${TFO_AGENT_SCRAPE_INTERVAL:-15s}
       TFO_AGENT_LOG_LEVEL: ${TFO_AGENT_LOG_LEVEL:-info}
@@ -373,6 +476,26 @@ services:
     networks:
       telemetryflow_platform_net:
         ipv4_address: ${TFO_AGENT_IP:-172.151.151.35}
+
+  # Jaeger — distributed tracing UI (OpenTelemetry-based, in-memory storage).
+  jaeger:
+    image: jaegertracing/jaeger:${JAEGER_VERSION:-2.20.0}
+    profiles: ["monitoring", "all"]
+    container_name: ${JAEGER_CONTAINER_NAME:-telemetryflow-jaeger}
+    restart: unless-stopped
+    environment:
+      - SPAN_STORAGE_TYPE=memory
+    ports:
+      - "${JAEGER_UI_PORT:-16686}:16686"
+    networks:
+      telemetryflow_platform_net:
+        ipv4_address: ${JAEGER_IP:-172.151.151.60}
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:16686"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   # ===========================================================================
   # TOOLS (profiles: tools, all)

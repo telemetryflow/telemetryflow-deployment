@@ -14,7 +14,7 @@ global:
 tfoAgent:
   image:
     repository: telemetryflow/telemetryflow-agent
-    tag: "1.3.2"
+    tag: "1.3.7"
   resources:
     requests:
       cpu: 50m
@@ -26,7 +26,7 @@ tfoAgent:
 tfoCollector:
   image:
     repository: telemetryflow/telemetryflow-collector
-    tag: "1.3.0"
+    tag: "1.4.0"
   replicas: 1
   persistence:
     size: 10Gi
@@ -40,7 +40,7 @@ tfoCollector:
 
 tfoBackend:
   image:
-    repository: "{AWS_ACCOUNT_ID}.dkr.ecr.{AWS_DEFAULT_REGION}.amazonaws.com/telemetryflow/telemetryflow-platform"
+    repository: 112233445566.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-platform
     tag: "latest"
   replicas: 1
   resources:
@@ -61,7 +61,7 @@ tfoBackend:
 
 tfoViz:
   image:
-    repository: "{AWS_ACCOUNT_ID}.dkr.ecr.{AWS_DEFAULT_REGION}.amazonaws.com/telemetryflow/telemetryflow-viz"
+    repository: 112233445566.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-viz
     tag: "latest"
   replicas: 1
   ingress:
@@ -109,21 +109,23 @@ secrets:
     JWT_SECRET: "<CHANGE_ME>"
     JWT_REFRESH_SECRET: "<CHANGE_ME>"
     ENCRYPTION_KEY: "<CHANGE_ME>"
-    # optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY
-    API_KEY_HASH_SECRET: ""
     MFA_ENCRYPTION_KEY: "<CHANGE_ME>"
     LLM_ENCRYPTION_KEY: "<CHANGE_ME>"
     # REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
     ITSM_ENCRYPTION_KEY: "<CHANGE_ME>"
+    # Optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY.
+    API_KEY_HASH_SECRET: ""
     DB_MONITORING_ENCRYPTION_KEY: "<CHANGE_ME>"
     POSTGRES_PASSWORD: "<CHANGE_ME>"
     CLICKHOUSE_PASSWORD: "<CHANGE_ME>"
-    REDIS_PASSWORD: "<CHANGE_ME>"
-    SMTP_PASSWORD: "<CHANGE_ME>"
-    # Agent API Keys — source: .env-telemetryflow [4] AUTHENTICATION & SSO
+    REDIS_PASSWORD: ""
+    SMTP_PASSWORD: ""
     TELEMETRYFLOW_API_KEY_ID: "<CHANGE_ME>"
     TELEMETRYFLOW_API_KEY_SECRET: "<CHANGE_ME>"
     TELEMETRYFLOW_VIZ_PASSWORD: "<CHANGE_ME>"
-    RECAPTCHA_SECRET_KEY: "<CHANGE_ME>"
+    RECAPTCHA_SECRET_KEY: ""
     ADMIN_PASSWORD: "<CHANGE_ME>"
     SUPER_ADMIN_PASSWORD: "<CHANGE_ME>"
+  agent:
+    API_KEY_ID: "<CHANGE_ME>"
+    API_KEY: "<CHANGE_ME>"

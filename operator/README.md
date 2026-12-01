@@ -13,8 +13,8 @@
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&style=flat-square)](https://go.dev/)
 [![Kubernetes](https://img.shields.io/badge/Kubernetes-%3E%3D1.32-326CE5?logo=kubernetes&style=flat-square)](https://kubernetes.io/)
 [![Kubebuilder](https://img.shields.io/badge/Kubebuilder-v4-326CE5?logo=kubebuilder&style=flat-square)](https://book.kubebuilder.io/)
-[![Controller Runtime](https://img.shields.io/badge/Controller%20Runtime-v0.20.4-00ADD8?style=flat-square)](https://github.com/kubernetes-sigs/controller-runtime)
-[![Kustomize](https://img.shields.io/badge/Kustomize-v5.4.2-326CE5?style=flat-square)](https://kustomize.io/)
+[![Controller Runtime](https://img.shields.io/badge/Controller%20Runtime-v0.25.3-00ADD8?style=flat-square)](https://github.com/kubernetes-sigs/controller-runtime)
+[![Kustomize](https://img.shields.io/badge/Kustomize-v5.8.3-326CE5?style=flat-square)](https://kustomize.io/)
 [![Controller Tools](https://img.shields.io/badge/Controller%20Tools-v0.16.1-326CE5?style=flat-square)](https://github.com/kubernetes-sigs/controller-tools)
 [![golangci-lint](https://img.shields.io/badge/golangci--lint-v1.59.0-00ADD8?style=flat-square)](https://golangci-lint.run/)
 [![CRD](https://img.shields.io/badge/CRD-v1alpha1-orange?style=flat-square)](./api/v1alpha1/telemetryflow_types.go)
@@ -51,8 +51,8 @@ ConfigMaps, and Secrets — with automatic garbage collection on deletion.
 | **BullMQ Redis** | StatefulSet    | `redis:7-alpine`                               | Job queue backend                                    |
 | **NATS**         | StatefulSet    | `nats:2-alpine`                                | JetStream messaging                                  |
 | **Collector**    | Deployment     | `telemetryflow/telemetryflow-collector:1.2.1`  | OTLP-native telemetry ingestion (gRPC + HTTP)        |
-| **Agent (Node)** | DaemonSet      | `telemetryflow/telemetryflow-agent:1.2.0`      | Per-node OS metrics via host mounts                  |
-| **Agent (K8s)**  | Deployment     | `telemetryflow/telemetryflow-agent:1.2.0`      | Cluster-wide Kubernetes state collection             |
+| **Agent (Node)** | DaemonSet      | `telemetryflow/telemetryflow-agent:1.3.5`      | Per-node OS metrics via host mounts                  |
+| **Agent (K8s)**  | Deployment     | `telemetryflow/telemetryflow-agent:1.3.5`      | Cluster-wide Kubernetes state collection             |
 | **Backend**      | Deployment     | `telemetryflow/backend:latest`                 | NestJS API + IAM + RBAC                              |
 | **Frontend**     | Deployment     | `telemetryflow/frontend:latest`                | Vue 3 visualization UI                               |
 
@@ -257,7 +257,7 @@ spec:
 
   agent:
     enabled: true
-    image: telemetryflow/telemetryflow-agent:1.2.0
+    image: telemetryflow/telemetryflow-agent:1.3.5
     node:
       enabled: true        # DaemonSet (per-node OS metrics)
     kubernetes:
@@ -296,7 +296,7 @@ operator/
 ├── main.go                              # Entrypoint (manager setup, flags, probes)
 ├── go.mod                               # Module: github.com/telemetryflow/telemetryflow-operator
 ├── Makefile                             # Build, test, lint, deploy, docker targets
-├── Dockerfile                           # Multi-stage (golang:1.26-alpine → alpine:3.21)
+├── Dockerfile                           # Multi-stage (golang:1.26-trixie → debian:trixie-slim)
 ├── PROJECT                              # Kubebuilder project metadata (v4 layout)
 ├── run-container.sh                     # Docker build/tag/push helper
 │
@@ -430,8 +430,8 @@ The operator ships as a minimal multi-stage image:
 
 | Stage     | Base                  | Purpose                         |
 | --------- | --------------------- | ------------------------------- |
-| Build     | `golang:1.26-alpine`  | Compile static `manager` binary |
-| Runtime   | `alpine:3.21`         | Distroless-like runtime (uid 10001) |
+| Build     | `golang:1.26-trixie`  | Compile static `manager` binary |
+| Runtime   | `debian:trixie-slim`  | Minimal Debian 13 runtime (uid 10001) |
 
 Security defaults: non-root user (`operator:10001`), `dumb-init` as PID 1,
 `/healthz` healthcheck, CA certs and timezone data included.
@@ -467,16 +467,16 @@ for platform-wide security details.
 | --------------- | -------------------- | ---------- |
 | Language        | Go                   | 1.26       |
 | Framework       | Kubebuilder          | v4         |
-| Controller Lib  | controller-runtime   | v0.20.4    |
-| Kubernetes API  | k8s.io/*             | v0.32.3    |
-| Envtest K8s     | setup-envtest        | 1.31       |
-| Kustomize       | kustomize            | v5.4.2     |
-| Controller Gen  | controller-tools     | v0.16.1    |
-| Linter          | golangci-lint        | v1.59.0    |
+| Controller Lib  | controller-runtime   | v0.25.3    |
+| Kubernetes API  | k8s.io/*             | v0.37.3    |
+| Envtest K8s     | setup-envtest        | 1.34       |
+| Kustomize       | kustomize            | v5.8.3     |
+| Controller Gen  | controller-tools     | v0.23.0    |
+| Linter          | golangci-lint        | v2.15.0    |
 | Static Analysis | staticcheck          | v0.7.0     |
-| Testing         | Ginkgo + Gomega      | v2.22 / v1.36 |
-| Test Assertions | testify              | v1.11.1    |
-| Runtime Base    | Alpine               | 3.21       |
+| Testing         | Ginkgo + Gomega      | v2.34 / v1.44 |
+| Test Assertions | testify              | v1.12.1    |
+| Runtime Base    | Debian               | trixie (13) |
 
 ## Documentation
 

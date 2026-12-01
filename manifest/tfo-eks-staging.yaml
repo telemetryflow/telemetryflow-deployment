@@ -14,6 +14,9 @@ global:
     eks.amazonaws.com/role-arn: "<CHANGE_ME>"
 
 tfoAgent:
+  image:
+    repository: telemetryflow/telemetryflow-agent
+    tag: "1.3.7"
   clusterProvider: eks
   resources:
     requests:
@@ -36,6 +39,9 @@ tfoAgent:
       eks.amazonaws.com/role-arn: "<CHANGE_ME>"
 
 tfoCollector:
+  image:
+    repository: telemetryflow/telemetryflow-collector
+    tag: "1.4.0"
   replicas: 1
   persistence:
     size: 10Gi
@@ -172,12 +178,12 @@ secrets:
     JWT_SECRET: "<CHANGE_ME>"
     JWT_REFRESH_SECRET: "<CHANGE_ME>"
     ENCRYPTION_KEY: "<CHANGE_ME>"
-    # optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY
-    API_KEY_HASH_SECRET: ""
     MFA_ENCRYPTION_KEY: "<CHANGE_ME>"
     LLM_ENCRYPTION_KEY: "<CHANGE_ME>"
     # REQUIRED dedicated AES-256-GCM key for ITSM connector credentials; fail-fast at boot, no JWT_SECRET fallback.
     ITSM_ENCRYPTION_KEY: "<CHANGE_ME>"
+    # Optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY.
+    API_KEY_HASH_SECRET: ""
     DB_MONITORING_ENCRYPTION_KEY: "<CHANGE_ME>"
     POSTGRES_PASSWORD: "<CHANGE_ME>"
     CLICKHOUSE_PASSWORD: "<CHANGE_ME>"

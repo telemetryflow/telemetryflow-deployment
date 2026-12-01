@@ -15,7 +15,7 @@
 # Usage:
 #   bash scripts/deploy-staging.sh
 #   bash scripts/deploy-staging.sh --dry-run
-#   bash scripts/deploy-staging.sh --set tfoBackend.image.tag=2.5.8
+#   bash scripts/deploy-staging.sh --set tfoBackend.image.tag=2.6.0
 #   SKIP_COLLECTORS=1 bash scripts/deploy-staging.sh   # core stack only
 #
 # Ingress is rendered by the chart (className nginx, disabled by default in
@@ -39,8 +39,26 @@ BACKEND_HOST="api-staging.telemetryflow.id"
 VIZ_HOST="${DOMAIN}"
 BULLBOARD_HOST="bullboard-staging.telemetryflow.id"
 
-# Pass through any extra arguments (e.g. --dry-run, --set image.tag=X)
-EXTRA_ARGS=("$@")
+# ClickHouse S3 storage — idempotent node-role IAM prereq (see IAM block below).
+# ClickHouse reads/writes its data on S3 via the instance role
+# (use_environment_credentials); without s3:PutObject the s3_disk init fails and
+# the pod CrashLoopBackOffs. Override per env with its OWN bucket/role/profile.
+ENSURE_CLICKHOUSE_S3_IAM="${ENSURE_CLICKHOUSE_S3_IAM:-true}"
+CLICKHOUSE_S3_ROLE="${CLICKHOUSE_S3_ROLE:-tfo-ec2-role}"
+CLICKHOUSE_S3_BUCKET="${CLICKHOUSE_S3_BUCKET:-tfo-observability-112233445566-ap-southeast-1-an}"
+
+# Arg parse: --reset-clickhouse / --yes are handled here; everything else passes
+# through to helm (e.g. --dry-run, --set image.tag=X).
+RESET_CLICKHOUSE=false
+ASSUME_YES=false
+EXTRA_ARGS=()
+for arg in "$@"; do
+  case "$arg" in
+    --reset-clickhouse) RESET_CLICKHOUSE=true ;;
+    --yes|-y)           ASSUME_YES=true ;;
+    *)                  EXTRA_ARGS+=("$arg") ;;
+  esac
+done
 
 # ---------------------------------------------------------------------------
 # Pre-flight checks
@@ -81,6 +99,91 @@ else
   echo "      Proceeding (set metrics_api: false in the agent manifest to suppress warnings)."
 fi
 echo ""
+
+# ---------------------------------------------------------------------------
+# Idempotent IAM prereq for ClickHouse S3 storage.
+# Check-if-not-exist: only attach the inline policy when it is MISSING, so a
+# normal redeploy performs NO IAM write. Runs only when ENSURE_CLICKHOUSE_S3_IAM=true
+# AND a bucket is set for THIS environment.
+# ---------------------------------------------------------------------------
+if [ "${ENSURE_CLICKHOUSE_S3_IAM}" = "true" ]; then
+  if [ -z "${CLICKHOUSE_S3_BUCKET}" ]; then
+    echo "WARN: ENSURE_CLICKHOUSE_S3_IAM=true but CLICKHOUSE_S3_BUCKET is empty — skipping (set this env's own bucket)."
+  elif command -v aws >/dev/null 2>&1; then
+    AWS_PROFILE_ARG=""
+    [ -n "${AWS_DEPLOY_PROFILE:-}" ] && AWS_PROFILE_ARG="--profile ${AWS_DEPLOY_PROFILE}"
+    # shellcheck disable=SC2086
+    if aws iam get-role-policy --role-name "${CLICKHOUSE_S3_ROLE}" --policy-name tfo-clickhouse-s3 ${AWS_PROFILE_ARG} >/dev/null 2>&1; then
+      echo "==> IAM S3 policy already present on '${CLICKHOUSE_S3_ROLE}' — skipping (idempotent)."
+    else
+      echo "==> IAM S3 policy MISSING on '${CLICKHOUSE_S3_ROLE}' — attaching for bucket '${CLICKHOUSE_S3_BUCKET}'..."
+      _tfo_s3_policy=$(cat <<JSON
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Sid": "TfoClickhouseS3Obj", "Effect": "Allow",
+      "Action": ["s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload"],
+      "Resource": "arn:aws:s3:::${CLICKHOUSE_S3_BUCKET}/*" },
+    { "Sid": "TfoClickhouseS3List", "Effect": "Allow",
+      "Action": ["s3:ListBucket","s3:GetBucketLocation"],
+      "Resource": "arn:aws:s3:::${CLICKHOUSE_S3_BUCKET}" }
+  ]
+}
+JSON
+)
+      # shellcheck disable=SC2086
+      if aws iam put-role-policy --role-name "${CLICKHOUSE_S3_ROLE}" --policy-name tfo-clickhouse-s3 --policy-document "${_tfo_s3_policy}" ${AWS_PROFILE_ARG}; then
+        echo "    IAM S3 policy attached."
+      else
+        echo "WARN: failed to attach IAM S3 policy (insufficient perms / wrong profile)."
+        echo "      ClickHouse S3 will CrashLoopBackOff until role '${CLICKHOUSE_S3_ROLE}' has s3:PutObject on the bucket."
+      fi
+    fi
+  else
+    echo "WARN: aws CLI not found — cannot ensure IAM S3 policy. Attach 'tfo-clickhouse-s3' to ${CLICKHOUSE_S3_ROLE} manually."
+  fi
+  echo ""
+fi
+
+# ---------------------------------------------------------------------------
+# Optional: clean ClickHouse reset (--reset-clickhouse)
+# ---------------------------------------------------------------------------
+if [ "${RESET_CLICKHOUSE}" = "true" ]; then
+  CURRENT_CTX="$(kubectl config current-context)"
+  # Safety: DELETES the ClickHouse PVC (wipes local CH data). Only run on the TFO
+  # staging, so a whitelabel/prod cluster is never wiped. Accept TFO/staging context
+  # names plus "default" (the Lens IDE embedded terminal names the generated context
+  # "default"). Override any other name with ALLOW_RESET_CONTEXT=1.
+  case "${CURRENT_CTX}" in
+    *TFO*|*tfo*|*staging*|*Staging*|*STAGING*|default) : ;;
+    *)
+      if [ "${ALLOW_RESET_CONTEXT:-0}" = "1" ]; then
+        echo "WARN: --reset-clickhouse on context '${CURRENT_CTX}' (ALLOW_RESET_CONTEXT=1)."
+      else
+        echo "ERROR: --reset-clickhouse refused: context '${CURRENT_CTX}' is not the TFO staging."
+        echo "       Expected a TFO/staging context or 'default' (Lens). Drop the flag, switch"
+        echo "       context, or re-run with ALLOW_RESET_CONTEXT=1 if you are certain."
+        exit 1
+      fi ;;
+  esac
+  echo "==> --reset-clickhouse: 'helm uninstall ${RELEASE}' + DELETE ClickHouse PVC(s) in ns '${NAMESPACE}' (context '${CURRENT_CTX}') — local ClickHouse data WIPED."
+  CH_PVCS="$(kubectl get pvc -n "${NAMESPACE}" -o name 2>/dev/null | grep -iE 'clickhouse|ch-data' || true)"
+  echo "    PVCs to delete: ${CH_PVCS:-<none found>}"
+  if [ "${ASSUME_YES}" != "true" ]; then
+    read -r -p "    Type 'reset' to confirm: " _confirm
+    [ "${_confirm}" = "reset" ] || { echo "Aborted."; exit 1; }
+  fi
+  echo "==> helm uninstall ${RELEASE}..."
+  helm uninstall "${RELEASE}" --namespace "${NAMESPACE}" --wait --timeout "${TIMEOUT}" || \
+    echo "    (release absent or already removed — continuing)"
+  if [ -n "${CH_PVCS}" ]; then
+    echo "==> Deleting ClickHouse PVC(s)..."
+    # shellcheck disable=SC2086
+    kubectl delete -n "${NAMESPACE}" ${CH_PVCS} || true
+  fi
+  echo "==> ClickHouse reset complete; proceeding to fresh install."
+  echo ""
+fi
 
 # ---------------------------------------------------------------------------
 # Deploy

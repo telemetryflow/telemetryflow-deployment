@@ -38,7 +38,7 @@ No resources.
 | <a name="input_actual_budget_threshold"></a> [actual\_budget\_threshold](#input\_actual\_budget\_threshold) | Alert when actual spend exceeds this % of budget | `number` | `80` | no |
 | <a name="input_aws_account_id_destination"></a> [aws\_account\_id\_destination](#input\_aws\_account\_id\_destination) | The AWS Account ID where budgets are created | `string` | `"112233445566"` | no |
 | <a name="input_aws_account_profile_destination"></a> [aws\_account\_profile\_destination](#input\_aws\_account\_profile\_destination) | The AWS Profile to use | `string` | `"TFO-TF-User-Executor"` | no |
-| <a name="input_aws_region"></a> [aws\_region](#input\_aws\_region) | The AWS region | `string` | `"{AWS_DEFAULT_REGION}"` | no |
+| <a name="input_aws_region"></a> [aws\_region](#input\_aws\_region) | The AWS region | `string` | `"ap-southeast-1"` | no |
 | <a name="input_budget_limit_unit"></a> [budget\_limit\_unit](#input\_budget\_limit\_unit) | Budget limit unit | `string` | `"USD"` | no |
 | <a name="input_budget_time_period_start"></a> [budget\_time\_period\_start](#input\_budget\_time\_period\_start) | Budget tracking start date (YYYY-MM-DD\_HH:MM) | `string` | `"2025-01-01_00:00"` | no |
 | <a name="input_budget_time_unit"></a> [budget\_time\_unit](#input\_budget\_time\_unit) | Budget time unit | `string` | `"MONTHLY"` | no |
