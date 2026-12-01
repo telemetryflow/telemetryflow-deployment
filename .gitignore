@@ -68,3 +68,5 @@ keys/
 artifacts/
 terraform.tfvars
 ansible-k8s/inventory/group_vars/all/token.yml
+# ...except the secret-generator helper script (safe: emits values, embeds none)
+!scripts/generate-secrets.sh
