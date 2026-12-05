@@ -7,6 +7,12 @@ tfo_collector_log_max_file: "5"
 
 tfo_collector_grpc_port: 4317
 tfo_collector_http_port: 4318
+# Secure-by-default collector→backend transport: https + verify TLS cert.
+# For a trusted plaintext east-west link (backend not terminating TLS), set in
+# group_vars: tfo_collector_backend_scheme: http and
+# tfo_collector_backend_tls_insecure: true (document the NetworkPolicy/mesh).
+tfo_collector_backend_scheme: "https"
+tfo_collector_backend_tls_insecure: false
 tfo_collector_health_check_port: 13133
 tfo_collector_container_ip: "172.152.152.60"
 

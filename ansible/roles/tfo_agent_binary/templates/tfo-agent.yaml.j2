@@ -2,7 +2,10 @@ exporters:
   otlp:
     endpoint: "{{ tfo_agent_collector_host }}:{{ tfo_agent_collector_grpc_port }}"
     tls:
-      insecure: true
+      # Secure-by-default: verify the collector's TLS cert. Override
+      # tfo_agent_otlp_tls_insecure: true in group_vars only for trusted
+      # plaintext links (e.g. loopback/localhost collector).
+      insecure: {{ (tfo_agent_otlp_tls_insecure | default(false)) | string | lower }}
     headers:
       x-tfo-api-key-id: "${TFO_API_KEY_ID}"
       x-tfo-api-key-secret: "${TFO_API_KEY_SECRET}"

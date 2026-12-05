@@ -37,9 +37,13 @@ exporters:
   debug:
     verbosity: basic
   otlphttp:
-    endpoint: "http://{{ tfo_backend_container_ip }}:{{ tfo_backend_port }}"
+    endpoint: "{{ tfo_collector_backend_scheme | default('https') }}://{{ tfo_backend_container_ip }}:{{ tfo_backend_port }}"
     tls:
-      insecure: true
+      # Secure-by-default: verify the backend's TLS cert. Override
+      # tfo_collector_backend_scheme: http + tfo_collector_backend_tls_insecure: true
+      # in group_vars only for a trusted plaintext east-west link behind a
+      # NetworkPolicy/mesh where the backend does not terminate TLS.
+      insecure: {{ (tfo_collector_backend_tls_insecure | default(false)) | string | lower }}
     headers:
       x-tfo-api-key-id: "{{ tfo_api_key_id }}"
       x-tfo-api-key-secret: "{{ tfo_api_key_secret }}"

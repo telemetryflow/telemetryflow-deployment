@@ -27,9 +27,11 @@ global:
   # storageClass: "local"
   # -- Domain for ingress
   domain: telemetryflow.id
-  # -- TLS enabled
+  # -- TLS enabled (secure-by-default: OTLP transport is TLS 1.2+ end-to-end).
+  # Overlays deploying fully in-cluster with plaintext east-west behind a
+  # NetworkPolicy/mesh may override per-hop (see collector exporter tls.insecure).
   tls:
-    enabled: false
+    enabled: true
     secretName: tfo-tls-secret
 
   ingress:
@@ -300,11 +302,11 @@ tfoAgent:
     telemetryflow:
       api_key_id: "${TELEMETRYFLOW_API_KEY_ID}"
       api_key_secret: "${TELEMETRYFLOW_API_KEY_SECRET}"
-      backend_endpoint: "http://tfo-backend:3100/api/v2"
-      protocol: http
+      backend_endpoint: "https://tfo-backend:3100/api/v2"
+      protocol: grpc
       tls:
-        enabled: false
-        skip_verify: true
+        enabled: true
+        skip_verify: false
 
     heartbeat:
       interval: 60s
@@ -539,6 +541,10 @@ tfoAgent:
         endpoint: "https://${NODE_IP}:10250"
         metrics_path: /metrics/cadvisor
         timeout: 10s
+        # Justified exception: the kubelet serves /metrics/cadvisor with a cert
+        # signed by the cluster's internal CA (not in the agent trust store), so
+        # scrapes fail x509 "unknown authority" without this. Scoped to the local
+        # kubelet only; unrelated to the OTLP export path (telemetryflow.tls.*).
         tls_skip_verify: true
         # Allowlist: cAdvisor exposes ~100 families; collecting all floods
         # the agent (OOM), the collector (memory limiter 500s) and the
@@ -594,13 +600,13 @@ tfoAgent:
         endpoint_version: v2
         metrics:
           enabled: true
-          endpoint: "http://tfo-collector:4318/v2/metrics"
+          endpoint: "https://tfo-collector:4318/v2/metrics"
         traces:
           enabled: true
-          endpoint: "http://tfo-collector:4318/v2/traces"
+          endpoint: "https://tfo-collector:4318/v2/traces"
         logs:
           enabled: true
-          endpoint: "http://tfo-collector:4318/v2/logs"
+          endpoint: "https://tfo-collector:4318/v2/logs"
 
     qan:
       enabled: true
@@ -611,7 +617,7 @@ tfoAgent:
         postgresql: true
         clickhouse: true
       # TFO Platform QAN API — reachable via in-cluster service DNS
-      endpoint: "http://tfo-backend:3100"
+      endpoint: "https://tfo-backend:3100"
       api_key_id: "${TELEMETRYFLOW_API_KEY_ID}"
       api_key_secret: "${TELEMETRYFLOW_API_KEY_SECRET}"
       batch_size: 100
@@ -680,11 +686,11 @@ tfoAgent:
       telemetryflow:
         api_key_id: "${TELEMETRYFLOW_API_KEY_ID}"
         api_key_secret: "${TELEMETRYFLOW_API_KEY_SECRET}"
-        backend_endpoint: "http://tfo-backend:3100/api/v2"
-        protocol: http
+        backend_endpoint: "https://tfo-backend:3100/api/v2"
+        protocol: grpc
         tls:
-          enabled: false
-          skip_verify: true
+          enabled: true
+          skip_verify: false
 
       heartbeat:
         interval: 60s
@@ -829,19 +835,19 @@ tfoAgent:
           endpoint_version: v2
           metrics:
             enabled: false
-            endpoint: "http://tfo-collector:4318/v2/metrics"
+            endpoint: "https://tfo-collector:4318/v2/metrics"
           traces:
             enabled: false
-            endpoint: "http://tfo-collector:4318/v2/traces"
+            endpoint: "https://tfo-collector:4318/v2/traces"
           logs:
             enabled: false
-            endpoint: "http://tfo-collector:4318/v2/logs"
+            endpoint: "https://tfo-collector:4318/v2/logs"
 
       # QAN disabled for K8s Deployment (no DB collectors configured here)
       qan:
         enabled: false
         interval: 60s
-        endpoint: "http://tfo-backend:3100"
+        endpoint: "https://tfo-backend:3100"
         api_key_id: "${TELEMETRYFLOW_API_KEY_ID}"
         api_key_secret: "${TELEMETRYFLOW_API_KEY_SECRET}"
         batch_size: 100
@@ -1224,10 +1230,13 @@ tfoCollector:
       # the prometheus/k8s receiver and forwards them to TFO Platform's
       # POST /v2/prometheus/write endpoint → prometheus_metrics ClickHouse table.
       prometheus_remote_write/tfo:
-        endpoint: "http://tfo-backend:3100/v2/prometheus/write"
+        endpoint: "https://tfo-backend:3100/v2/prometheus/write"
         timeout: 30s
+        # Secure-by-default: verify backend TLS. Overlays running collector and
+        # backend in the same cluster with plaintext east-west MUST override this
+        # to insecure:true AND document the enforced NetworkPolicy/mesh assumption.
         tls:
-          insecure: true
+          insecure: false
         headers:
           X-TelemetryFlow-Key-ID: "${env:TELEMETRYFLOW_API_KEY_ID}"
           X-TelemetryFlow-Key-Secret: "${env:TELEMETRYFLOW_API_KEY_SECRET}"
@@ -1240,9 +1249,12 @@ tfoCollector:
       # Internal K8s backend — endpoint overridden per environment in values-*.yaml
       otlp_http/backend:
         encoding: json
-        endpoint: "http://tfo-backend:3100"
+        endpoint: "https://tfo-backend:3100"
+        # Secure-by-default: verify backend TLS. Overlays running collector and
+        # backend in the same cluster with plaintext east-west MUST override this
+        # to insecure:true AND document the enforced NetworkPolicy/mesh assumption.
         tls:
-          insecure: true
+          insecure: false
         headers:
           X-TelemetryFlow-Key-ID: "${env:TELEMETRYFLOW_API_KEY_ID}"
           X-TelemetryFlow-Key-Secret: "${env:TELEMETRYFLOW_API_KEY_SECRET}"
@@ -1402,6 +1414,10 @@ tfoBackend:
     enabled: false
     className: "nginx"
     annotations:
+      # Secure-by-default: cert-manager issues the TLS cert and nginx forces HTTPS.
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+      nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
       nginx.ingress.kubernetes.io/proxy-body-size: "50m"
       nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
       nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
@@ -1413,7 +1429,12 @@ tfoBackend:
         paths:
           - path: /
             pathType: Prefix
-    tls: []
+    # Secure-by-default: TLS terminates at the ingress. Override hosts/secretName
+    # per environment; the template only emits the tls block when non-empty.
+    tls:
+      - secretName: tfo-tls-secret
+        hosts:
+          - api.telemetryflow.id
 
   # -- Environment variables
   env:
@@ -1730,6 +1751,10 @@ tfoViz:
     enabled: false
     className: "nginx"
     annotations:
+      # Secure-by-default: cert-manager issues the TLS cert and nginx forces HTTPS.
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+      nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
       nginx.ingress.kubernetes.io/proxy-body-size: "10m"
       nginx.ingress.kubernetes.io/proxy-connect-timeout: "30"
       nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
@@ -1740,7 +1765,12 @@ tfoViz:
         paths:
           - path: /
             pathType: ImplementationSpecific
-    tls: []
+    # Secure-by-default: TLS terminates at the ingress. Override hosts/secretName
+    # per environment; the template only emits the tls block when non-empty.
+    tls:
+      - secretName: tfo-tls-secret
+        hosts:
+          - demo.telemetryflow.id
 
   # -- Nginx configuration for SPA routing + API proxy to internal K8s DNS
   # Override nginxConfig.serverBlock in environment values files to use the correct namespace:

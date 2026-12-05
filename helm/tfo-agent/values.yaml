@@ -300,11 +300,11 @@ tfoAgent:
     telemetryflow:
       api_key_id: "${TELEMETRYFLOW_API_KEY_ID}"
       api_key_secret: "${TELEMETRYFLOW_API_KEY_SECRET}"
-      backend_endpoint: "http://tfo-backend:3100/api/v2"
-      protocol: http
+      backend_endpoint: "https://tfo-backend:3100/api/v2"
+      protocol: grpc
       tls:
-        enabled: false
-        skip_verify: true
+        enabled: true
+        skip_verify: false
 
     heartbeat:
       interval: 60s
@@ -491,6 +491,10 @@ tfoAgent:
         endpoint: "https://${NODE_IP}:10250"
         metrics_path: /metrics/cadvisor
         timeout: 10s
+        # Justified exception: the kubelet serves /metrics/cadvisor with a cert
+        # signed by the cluster's internal CA (not in the agent trust store), so
+        # scrapes fail x509 "unknown authority" without this. Scoped to the local
+        # kubelet only; unrelated to the OTLP export path (telemetryflow.tls.*).
         tls_skip_verify: true
         # Allowlist: cAdvisor exposes ~100 families; collecting all floods
         # the agent (OOM), the collector (memory limiter 500s) and the
@@ -592,13 +596,13 @@ tfoAgent:
         endpoint_version: v2
         metrics:
           enabled: true
-          endpoint: "http://tfo-collector:4318/v2/metrics"
+          endpoint: "https://tfo-collector:4318/v2/metrics"
         traces:
           enabled: true
-          endpoint: "http://tfo-collector:4318/v2/traces"
+          endpoint: "https://tfo-collector:4318/v2/traces"
         logs:
           enabled: true
-          endpoint: "http://tfo-collector:4318/v2/logs"
+          endpoint: "https://tfo-collector:4318/v2/logs"
 
     # QAN (Query Analytics) — separate data path from OTLP metrics.
     # Collects per-query analytics from PostgreSQL (pg_stat_statements),
@@ -614,7 +618,7 @@ tfoAgent:
         postgresql: true
         clickhouse: true
       # TFO Platform QAN API — reachable via in-cluster service DNS
-      endpoint: "http://tfo-backend:3100"
+      endpoint: "https://tfo-backend:3100"
       api_key_id: "${TELEMETRYFLOW_API_KEY_ID}"
       api_key_secret: "${TELEMETRYFLOW_API_KEY_SECRET}"
       batch_size: 100
@@ -683,11 +687,11 @@ tfoAgent:
       telemetryflow:
         api_key_id: "${TELEMETRYFLOW_API_KEY_ID}"
         api_key_secret: "${TELEMETRYFLOW_API_KEY_SECRET}"
-        backend_endpoint: "http://tfo-backend:3100/api/v2"
-        protocol: http
+        backend_endpoint: "https://tfo-backend:3100/api/v2"
+        protocol: grpc
         tls:
-          enabled: false
-          skip_verify: true
+          enabled: true
+          skip_verify: false
 
       heartbeat:
         interval: 60s
@@ -832,19 +836,19 @@ tfoAgent:
           endpoint_version: v2
           metrics:
             enabled: false
-            endpoint: "http://tfo-collector:4318/v2/metrics"
+            endpoint: "https://tfo-collector:4318/v2/metrics"
           traces:
             enabled: false
-            endpoint: "http://tfo-collector:4318/v2/traces"
+            endpoint: "https://tfo-collector:4318/v2/traces"
           logs:
             enabled: false
-            endpoint: "http://tfo-collector:4318/v2/logs"
+            endpoint: "https://tfo-collector:4318/v2/logs"
 
       # QAN disabled for K8s Deployment (no DB collectors configured here)
       qan:
         enabled: false
         interval: 60s
-        endpoint: "http://tfo-backend:3100"
+        endpoint: "https://tfo-backend:3100"
         api_key_id: "${TELEMETRYFLOW_API_KEY_ID}"
         api_key_secret: "${TELEMETRYFLOW_API_KEY_SECRET}"
         batch_size: 100

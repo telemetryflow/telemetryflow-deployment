@@ -252,6 +252,11 @@ tfoCollector:
     exporters:
       otlp_http/backend:
         encoding: json
+        # In-cluster east-west hop. The backend serves plain HTTP on :3100; TLS is
+        # not terminated in-cluster. Plaintext is acceptable ONLY because this
+        # traffic is confined to the observability namespace by the chart
+        # NetworkPolicy (and/or service mesh). Promote to https + tls.insecure:false
+        # once the backend serves TLS in-cluster.
         endpoint: "http://tfo-backend.observability.svc.cluster.local:3100"
         headers:
           X-Service-Namespace: "telemetryflow"
@@ -269,6 +274,8 @@ tfoCollector:
           num_consumers: 4   # staging: 4 consumers sufficient; 10 overwhelms single-replica backend
           queue_size: 5000
       prometheus_remote_write/tfo:
+        # In-cluster east-west hop (see otlp_http/backend above): plaintext is
+        # confined to the observability namespace by NetworkPolicy/mesh.
         endpoint: "http://tfo-backend.observability.svc.cluster.local:3100/v2/prometheus/write"
         timeout: 30s
         tls:
