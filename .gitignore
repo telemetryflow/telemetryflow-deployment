@@ -52,19 +52,18 @@ Thumbs.db
 .env
 .env.*
 *.log
-# ...except the sanitized example template
+# ...except the sanitized example templates (values are placeholders only)
 !.env.example
+!.env.example-*
 # ...except Helm chart templates (secrets.yaml etc. are required for the chart to render)
 !helm/**/templates/*.yaml
 # Terraform state (defense-in-depth; see also terraform/.gitignore)
 *.tfstate*
 .terraform/
 # SSH private keys — never commit
-*.pem
 keys/
 
 # macOS / runtime junk
-.DS_Store
 artifacts/
 terraform.tfvars
 ansible-k8s/inventory/group_vars/all/token.yml
