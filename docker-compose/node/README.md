@@ -17,7 +17,7 @@ from scratch. Ported from the Ansible role `tfo_platform` (node).
 | TFO-Collector | `telemetryflow_platform_collector` | 4317, 4318, 8889, 13133 | **v1.4.0** — OTLP ingest → backend |
 | TFO-Backend | `telemetryflow_platform_backend` | 3000 | NestJS API |
 | TFO-Viz | `telemetryflow_platform_frontend` | 8080, 8443 | nginx + SPA (HTTPS on 8443), proxies `/api/`→backend, `/v1/`→collector |
-| TFO-Agent *(optional)* | `telemetryflow_platform_agent` | — | **v1.3.7** — self-monitors this node (`WITH_AGENT=true`) |
+| TFO-Agent *(optional)* | `telemetryflow_platform_agent` | — | **v1.3.8** — self-monitors this node (`WITH_AGENT=true`) |
 | Portainer *(optional)* | `telemetryflow_platform_portainer` | 9100, 9443 | container UI (`WITH_PORTAINER=true`) |
 
 Talks to **external VMs**: PostgreSQL `10.0.1.20:5432`, ClickHouse `10.0.1.30:8123`.

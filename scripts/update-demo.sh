@@ -9,7 +9,7 @@
 #   bash scripts/update-demo.sh
 #   bash scripts/update-demo.sh --backend-tag 2.5.7
 #   bash scripts/update-demo.sh --platform-tag 2.6.0 --restart-backend
-#   bash scripts/update-demo.sh --agent-tag 1.3.5 --restart-agents
+#   bash scripts/update-demo.sh --agent-tag 1.3.8 --restart-agents
 #   bash scripts/update-demo.sh --rollback        # previous revision
 #   bash scripts/update-demo.sh --rollback 12     # specific revision
 #

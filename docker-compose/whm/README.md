@@ -21,7 +21,7 @@ and heartbeats to the backend API.
 | `install-tfo-agent-whm.sh` | Native agent installer (`.rpm`/`.deb` + systemd), config generator, `--status` / `--uninstall` |
 | `.env.defaults` | **Edit this** — agent version, platform host/ports, API key, identity tags |
 
-The agent version defaults to **1.3.7**. Config lands in `/etc/tfo-agent/`
+The agent version defaults to **1.3.8**. Config lands in `/etc/tfo-agent/`
 (`tfo-agent.yaml` + `tfo-agent.env`); data in `/var/lib/tfo-agent/`.
 
 ---
@@ -47,7 +47,7 @@ connected host, copy it over, and install locally:
 
 ```bash
 sudo ./install-tfo-agent-whm.sh \
-  --package=/root/tfo-agent-1.3.7-1.x86_64.rpm \
+  --package=/root/tfo-agent-1.3.8-1.x86_64.rpm \
   --platform-host=10.0.1.10
 ```
 

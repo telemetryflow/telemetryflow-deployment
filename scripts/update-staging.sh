@@ -9,7 +9,7 @@
 #   bash scripts/update-staging.sh
 #   bash scripts/update-staging.sh --backend-tag 2.5.7
 #   bash scripts/update-staging.sh --platform-tag 2.6.0 --restart-backend
-#   bash scripts/update-staging.sh --agent-tag 1.3.5 --restart-agents
+#   bash scripts/update-staging.sh --agent-tag 1.3.8 --restart-agents
 #   bash scripts/update-staging.sh --rollback        # previous revision
 #   bash scripts/update-staging.sh --rollback 12     # specific revision
 #

@@ -5,7 +5,7 @@
 # Target VM: VM-Node / Platform (10.0.1.10)
 #
 # Mirrors the Ansible role tfo_platform (node): deploys Valkey (cache+queue), NATS,
-# TFO-Collector (1.4.0), TFO-Backend, TFO-Viz, optional TFO-Agent (1.3.7),
+# TFO-Collector (1.4.0), TFO-Backend, TFO-Viz, optional TFO-Agent (1.3.8),
 # optional Portainer. Generates every config file (backend.env,
 # tfo-collector.yaml, tfo-agent.yaml, nginx.conf, certs, db-migrate.sh) + .env,
 # then triggers docker-compose.
@@ -47,7 +47,7 @@ export CLICKHOUSE_HOST="${CLICKHOUSE_HOST:-10.0.1.30}"
 
 # ─── Images / versions ───────────────────────────────────────────────────────
 export TFO_COLLECTOR_VERSION="${TFO_COLLECTOR_VERSION:-1.4.0}"
-export TFO_AGENT_VERSION="${TFO_AGENT_VERSION:-1.3.7}"
+export TFO_AGENT_VERSION="${TFO_AGENT_VERSION:-1.3.8}"
 export TFO_BACKEND_VERSION="${TFO_BACKEND_VERSION:-latest}"
 export TFO_VIZ_VERSION="${TFO_VIZ_VERSION:-latest}"
 export RESTART_POLICY="${RESTART_POLICY:-unless-stopped}"

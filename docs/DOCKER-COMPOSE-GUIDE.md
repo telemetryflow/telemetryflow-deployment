@@ -144,7 +144,7 @@ The `.env` file controls all service configuration. Key variables:
 | `OTEL_GRPC_PORT`            | `4317`           | OTLP gRPC port          |
 | `OTEL_HTTP_PORT`            | `4318`           | OTLP HTTP port          |
 | `OTEL_METRICS_PORT`         | `8889`           | Prometheus metrics port |
-| `TFO_AGENT_VERSION`         | `1.2.0`          | Agent image tag         |
+| `TFO_AGENT_VERSION`         | `1.3.8`          | Agent image tag         |
 | `TFO_AGENT_PORT`            | `2025`           | Agent port              |
 | `TFO_AGENT_SCRAPE_INTERVAL` | `15s`            | Metrics scrape interval |
 

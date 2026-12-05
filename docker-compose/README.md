@@ -17,24 +17,24 @@ this repository is required on the target VM** — copy the one folder for that 
 
 | VM | Folder | Host | Runs |
 | ---- | -------- | ------ | ------ |
-| **VM-Node** | [`node/`](node/README.md) | `10.0.1.10` | cache-Valkey + queue-Valkey, NATS, **TFO-Collector 1.3.1**, TFO-Backend, TFO-Viz, (**TFO-Agent 1.3.7**, Portainer) + DB migrate/seed |
+| **VM-Node** | [`node/`](node/README.md) | `10.0.1.10` | cache-Valkey + queue-Valkey, NATS, **TFO-Collector 1.3.1**, TFO-Backend, TFO-Viz, (**TFO-Agent 1.3.8**, Portainer) + DB migrate/seed |
 | **VM-ClickHouse** | [`clickhouse/`](clickhouse/README.md) | `10.0.1.30` | ClickHouse (local-only, no S3) + retention |
 | **VM-DB** | [`postgres/`](postgres/README.md) | `10.0.1.20` | PostgreSQL (tuned, `pg_stat_statements`) |
 | all VMs | `install-prerequisites.sh` | — | Docker Engine + compose + net tools |
-| WHM hosts | [`whm/`](whm/README.md) | — | **Native** TFO-Agent 1.3.7 for cPanel/CloudLinux hosting servers (no Docker) |
+| WHM hosts | [`whm/`](whm/README.md) | — | **Native** TFO-Agent 1.3.8 for cPanel/CloudLinux hosting servers (no Docker) |
 
 ```
          ┌──────────────────────── VM-Node (10.0.1.10) ────────────────────────┐
 browser →│  TFO-Viz :8443 ──/api/──► TFO-Backend :3000 ──┐                     │
 agents  →│  TFO-Collector :4317/4318 ──► TFO-Backend ────┤  Valkey×2  NATS     │
-         │  TFO-Agent (self-monitor) ──► TFO-Collector   │  (v1.3.7)           │
+         │  TFO-Agent (self-monitor) ──► TFO-Collector   │  (v1.3.8)           │
          └──────────────────────────────┬────────────────┴──────────┬──────────┘
                                         │                           │
                         PostgreSQL ◄────┘           ClickHouse ◄────┘
                         VM-DB 10.0.1.20:5432        VM-ClickHouse 10.0.1.30:8123
 ```
 
-Versions: **TFO-Agent `1.3.7`**, **TFO-Collector `1.3.1`**, TFO-Backend `latest`,
+Versions: **TFO-Agent `1.3.8`**, **TFO-Collector `1.3.1`**, TFO-Backend `latest`,
 TFO-Viz `latest`. Pin backend/viz per release in each folder's `.env.defaults`.
 
 > Update all `10.0.1.x` IPs to match your environment — they come straight from

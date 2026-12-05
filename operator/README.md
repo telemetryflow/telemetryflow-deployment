@@ -51,8 +51,8 @@ ConfigMaps, and Secrets — with automatic garbage collection on deletion.
 | **BullMQ Redis** | StatefulSet    | `redis:7-alpine`                               | Job queue backend                                    |
 | **NATS**         | StatefulSet    | `nats:2-alpine`                                | JetStream messaging                                  |
 | **Collector**    | Deployment     | `telemetryflow/telemetryflow-collector:1.2.1`  | OTLP-native telemetry ingestion (gRPC + HTTP)        |
-| **Agent (Node)** | DaemonSet      | `telemetryflow/telemetryflow-agent:1.3.5`      | Per-node OS metrics via host mounts                  |
-| **Agent (K8s)**  | Deployment     | `telemetryflow/telemetryflow-agent:1.3.5`      | Cluster-wide Kubernetes state collection             |
+| **Agent (Node)** | DaemonSet      | `telemetryflow/telemetryflow-agent:1.3.8`      | Per-node OS metrics via host mounts                  |
+| **Agent (K8s)**  | Deployment     | `telemetryflow/telemetryflow-agent:1.3.8`      | Cluster-wide Kubernetes state collection             |
 | **Backend**      | Deployment     | `telemetryflow/backend:latest`                 | NestJS API + IAM + RBAC                              |
 | **Frontend**     | Deployment     | `telemetryflow/frontend:latest`                | Vue 3 visualization UI                               |
 
@@ -257,7 +257,7 @@ spec:
 
   agent:
     enabled: true
-    image: telemetryflow/telemetryflow-agent:1.3.5
+    image: telemetryflow/telemetryflow-agent:1.3.8
     node:
       enabled: true        # DaemonSet (per-node OS metrics)
     kubernetes:

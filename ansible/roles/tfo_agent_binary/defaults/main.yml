@@ -1,5 +1,5 @@
 ---
-tfo_agent_version: "1.3.7"
+tfo_agent_version: "1.3.8"
 tfo_agent_binary_url: "https://releases.telemetryflow.io/agent/{{ tfo_agent_version }}/tfo-agent-linux-amd64"
 tfo_agent_binary_checksum: ""
 tfo_agent_install_dir: "/opt/telemetryflow-agent"

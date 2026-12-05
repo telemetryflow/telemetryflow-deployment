@@ -17,7 +17,7 @@
 #
 # Offline / firewalled WHM hosts (GitHub asset CDN blocked):
 #   fetch the package on a connected host, copy it over, then:
-#   sudo ./install-tfo-agent-whm.sh --package=/path/tfo-agent-1.3.7-1.x86_64.rpm \
+#   sudo ./install-tfo-agent-whm.sh --package=/path/tfo-agent-1.3.8-1.x86_64.rpm \
 #        --platform-host=10.0.1.10
 # =============================================================================
 
@@ -37,7 +37,7 @@ for _envf in "$SCRIPT_DIR/.env.defaults" "/tmp/.env-tfo-agent-whm.defaults"; do
   [ -f "$_envf" ] && { set -a; . "$_envf"; set +a; break; }
 done
 
-TFO_AGENT_VERSION="${TFO_AGENT_VERSION:-1.3.7}"
+TFO_AGENT_VERSION="${TFO_AGENT_VERSION:-1.3.8}"
 TFO_AGENT_REPO="telemetryflow/telemetryflow-agent"
 SERVICE_NAME="tfo-agent"
 CONFIG_DIR="/etc/tfo-agent"

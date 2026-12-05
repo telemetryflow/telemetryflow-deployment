@@ -395,7 +395,7 @@ func (r *TelemetryFlowReconciler) reconcileAgentDaemonSet(ctx context.Context, t
 		image = tf.Spec.Agent.Image
 	}
 	if image == "" {
-		image = "telemetryflow/telemetryflow-agent:1.3.5"
+		image = "telemetryflow/telemetryflow-agent:1.3.8"
 	}
 
 	saName := fmt.Sprintf("%s-agent", tf.Name)
@@ -500,7 +500,7 @@ func (r *TelemetryFlowReconciler) reconcileAgentK8sDeployment(ctx context.Contex
 		image = tf.Spec.Agent.Image
 	}
 	if image == "" {
-		image = "telemetryflow/telemetryflow-agent:1.3.5"
+		image = "telemetryflow/telemetryflow-agent:1.3.8"
 	}
 
 	replicas := k8sSpec.Replicas
