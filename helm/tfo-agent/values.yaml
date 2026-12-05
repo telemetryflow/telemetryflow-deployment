@@ -596,13 +596,15 @@ tfoAgent:
         endpoint_version: v2
         metrics:
           enabled: true
-          endpoint: "https://tfo-collector:4318/v2/metrics"
+          # gRPC OTLP (protocol: grpc above): dial the collector's gRPC listener
+          # on :4317 with NO URL path. All three signals share host:4317.
+          endpoint: "https://tfo-collector:4317"
         traces:
           enabled: true
-          endpoint: "https://tfo-collector:4318/v2/traces"
+          endpoint: "https://tfo-collector:4317"
         logs:
           enabled: true
-          endpoint: "https://tfo-collector:4318/v2/logs"
+          endpoint: "https://tfo-collector:4317"
 
     # QAN (Query Analytics) — separate data path from OTLP metrics.
     # Collects per-query analytics from PostgreSQL (pg_stat_statements),
@@ -836,13 +838,14 @@ tfoAgent:
           endpoint_version: v2
           metrics:
             enabled: false
-            endpoint: "https://tfo-collector:4318/v2/metrics"
+            # gRPC OTLP (protocol: grpc above): dial :4317 with NO URL path.
+            endpoint: "https://tfo-collector:4317"
           traces:
             enabled: false
-            endpoint: "https://tfo-collector:4318/v2/traces"
+            endpoint: "https://tfo-collector:4317"
           logs:
             enabled: false
-            endpoint: "https://tfo-collector:4318/v2/logs"
+            endpoint: "https://tfo-collector:4317"
 
       # QAN disabled for K8s Deployment (no DB collectors configured here)
       qan:

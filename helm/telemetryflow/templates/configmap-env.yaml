@@ -133,6 +133,16 @@ data:
   OTEL_LOGS_ENABLED: {{ .Values.tfoBackend.env.OTEL_LOGS_ENABLED | default "true" | quote }}
   OTLP_GRPC_ENDPOINT: "0.0.0.0:4317"
   OTLP_HTTP_ENDPOINT: "0.0.0.0:4318"
+  # Native OTLP/gRPC ingestion receiver (backend). Secure-by-default: TLS on,
+  # insecure off. Agents/collectors push over gRPC+TLS with the SAME API key.
+  # When tfoBackend.otlpGrpcTls.secretName is set the chart mounts the cert/key
+  # at the paths below (see tfo-platform/deployment.yaml).
+  OTLP_GRPC_ENABLED: {{ .Values.tfoBackend.env.OTLP_GRPC_ENABLED | default "true" | quote }}
+  OTLP_GRPC_PORT: {{ .Values.tfoBackend.env.OTLP_GRPC_PORT | default "4317" | quote }}
+  OTLP_GRPC_HOST: {{ .Values.tfoBackend.env.OTLP_GRPC_HOST | default "0.0.0.0" | quote }}
+  OTLP_GRPC_TLS_CERT: {{ .Values.tfoBackend.env.OTLP_GRPC_TLS_CERT | default "/etc/tfo/tls/otlp-grpc.crt" | quote }}
+  OTLP_GRPC_TLS_KEY: {{ .Values.tfoBackend.env.OTLP_GRPC_TLS_KEY | default "/etc/tfo/tls/otlp-grpc.key" | quote }}
+  OTLP_GRPC_INSECURE: {{ .Values.tfoBackend.env.OTLP_GRPC_INSECURE | default "false" | quote }}
 
   # ── Cache ──────────────────────────────────────────────────────────────────────
   CACHE_ENABLED: "true"

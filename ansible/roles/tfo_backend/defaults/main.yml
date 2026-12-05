@@ -28,6 +28,19 @@ tfo_backend_valkey_password: "{{ tfo_valkey_password }}"
 tfo_backend_nats_host: "{{ tfo_nats_container_ip }}"
 tfo_backend_nats_port: "{{ tfo_nats_client_port }}"
 
+# Native OTLP/gRPC ingestion receiver (backend) — secure-by-default (TLS on,
+# insecure off). Set tfo_backend_otlp_grpc_certs_host_dir to a host directory
+# containing otlp-grpc.crt/otlp-grpc.key to mount it read-only at /etc/tfo/tls;
+# the backend fails closed when insecure=false and no cert is present. For a
+# trusted plaintext link set tfo_backend_otlp_grpc_insecure: "true".
+tfo_backend_otlp_grpc_enabled: "true"
+tfo_backend_otlp_grpc_port: 4317
+tfo_backend_otlp_grpc_host: "0.0.0.0"
+tfo_backend_otlp_grpc_insecure: "false"
+tfo_backend_otlp_grpc_tls_cert: "/etc/tfo/tls/otlp-grpc.crt"
+tfo_backend_otlp_grpc_tls_key: "/etc/tfo/tls/otlp-grpc.key"
+tfo_backend_otlp_grpc_certs_host_dir: ""
+
 tfo_backend_jwt_secret: "<CHANGE_ME>"
 tfo_backend_session_secret: "<CHANGE_ME>"
 tfo_backend_encryption_key: "<CHANGE_ME>"

@@ -10,8 +10,15 @@ services:
         ipv4_address: {{ tfo_backend_container_ip }}
     ports:
       - "{{ tfo_backend_port }}:{{ tfo_backend_port }}"
+      # Native OTLP/gRPC+TLS ingestion receiver
+      - "{{ tfo_backend_otlp_grpc_port | default(4317) }}:{{ tfo_backend_otlp_grpc_port | default(4317) }}"
     volumes:
       - "{{ tfo_platform_log_dir }}/backend:/var/log/telemetryflow"
+{% if tfo_backend_otlp_grpc_certs_host_dir | default('') %}
+      # TLS cert/key for the native OTLP/gRPC receiver (read-only). Directory
+      # must contain otlp-grpc.crt + otlp-grpc.key (matching OTLP_GRPC_TLS_*).
+      - "{{ tfo_backend_otlp_grpc_certs_host_dir }}:/etc/tfo/tls:ro"
+{% endif %}
     logging:
       driver: json-file
       options:

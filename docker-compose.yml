@@ -290,10 +290,23 @@ services:
       FLARE_MAX_BYTES_PER_ORG: ${FLARE_MAX_BYTES_PER_ORG:-0}
       FLARE_RETENTION_SCHEDULER_ENABLED: ${FLARE_RETENTION_SCHEDULER_ENABLED:-true}
       FLARE_SCAN_SCHEDULER_ENABLED: ${FLARE_SCAN_SCHEDULER_ENABLED:-true}
+      # Native OTLP/gRPC ingestion receiver (backend). TLS required unless insecure.
+      OTLP_GRPC_ENABLED: ${OTLP_GRPC_ENABLED:-true}
+      OTLP_GRPC_PORT: ${OTLP_GRPC_PORT:-4317}
+      OTLP_GRPC_HOST: ${OTLP_GRPC_HOST:-0.0.0.0}
+      OTLP_GRPC_TLS_CERT: ${OTLP_GRPC_TLS_CERT:-}
+      OTLP_GRPC_TLS_KEY: ${OTLP_GRPC_TLS_KEY:-}
+      OTLP_GRPC_INSECURE: ${OTLP_GRPC_INSECURE:-false}
     ports:
       - "${BACKEND_PORT:-3000}:3000"
+      # Native OTLP/gRPC+TLS ingestion receiver
+      - "${OTLP_GRPC_PORT:-4317}:4317"
     volumes:
       - ${VOLUMES_BASE_PATH:-./volumes}/backend/logs:/app/logs
+      # TLS cert/key for the native OTLP/gRPC receiver — mount read-only and set
+      # OTLP_GRPC_TLS_CERT/KEY to the in-container paths (fails closed when
+      # OTLP_GRPC_INSECURE=false and no cert is present). Uncomment to enable.
+      # - ${TFO_OTLP_GRPC_CERTS_PATH:-./certs/otlp-grpc}:/etc/tfo/tls:ro
     networks:
       telemetryflow_platform_net:
         ipv4_address: ${BACKEND_IP:-172.151.151.10}
@@ -372,10 +385,23 @@ services:
       FLARE_MAX_BYTES_PER_ORG: ${FLARE_MAX_BYTES_PER_ORG:-0}
       FLARE_RETENTION_SCHEDULER_ENABLED: ${FLARE_RETENTION_SCHEDULER_ENABLED:-true}
       FLARE_SCAN_SCHEDULER_ENABLED: ${FLARE_SCAN_SCHEDULER_ENABLED:-true}
+      # Native OTLP/gRPC ingestion receiver (backend). TLS required unless insecure.
+      OTLP_GRPC_ENABLED: ${OTLP_GRPC_ENABLED:-true}
+      OTLP_GRPC_PORT: ${OTLP_GRPC_PORT:-4317}
+      OTLP_GRPC_HOST: ${OTLP_GRPC_HOST:-0.0.0.0}
+      OTLP_GRPC_TLS_CERT: ${OTLP_GRPC_TLS_CERT:-}
+      OTLP_GRPC_TLS_KEY: ${OTLP_GRPC_TLS_KEY:-}
+      OTLP_GRPC_INSECURE: ${OTLP_GRPC_INSECURE:-false}
     ports:
       - "${BACKEND_PORT:-3000}:3000"
+      # Native OTLP/gRPC+TLS ingestion receiver
+      - "${OTLP_GRPC_PORT:-4317}:4317"
     volumes:
       - ${VOLUMES_BASE_PATH:-./volumes}/backend/logs:/app/logs
+      # TLS cert/key for the native OTLP/gRPC receiver — mount read-only and set
+      # OTLP_GRPC_TLS_CERT/KEY to the in-container paths (fails closed when
+      # OTLP_GRPC_INSECURE=false and no cert is present). Uncomment to enable.
+      # - ${TFO_OTLP_GRPC_CERTS_PATH:-./certs/otlp-grpc}:/etc/tfo/tls:ro
     networks:
       telemetryflow_platform_net:
         ipv4_address: ${BACKEND_IP:-172.151.151.10}

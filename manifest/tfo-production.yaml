@@ -69,6 +69,13 @@ tfoBackend:
       memory: 2Gi
   env:
     NODE_ENV: production
+    # Native OTLP/gRPC ingestion receiver (backend) — secure-by-default.
+    OTLP_GRPC_ENABLED: "true"
+    OTLP_GRPC_PORT: "4317"
+    OTLP_GRPC_HOST: "0.0.0.0"
+    OTLP_GRPC_INSECURE: "false"
+    OTLP_GRPC_TLS_CERT: "/etc/tfo/tls/otlp-grpc.crt"
+    OTLP_GRPC_TLS_KEY: "/etc/tfo/tls/otlp-grpc.key"
     LOG_LEVEL: warn
     CORS_ORIGIN: https://telemetryflow.local
     RUM_INGESTION_ENABLED: "true"

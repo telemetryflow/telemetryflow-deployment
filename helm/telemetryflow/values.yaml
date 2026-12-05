@@ -600,13 +600,15 @@ tfoAgent:
         endpoint_version: v2
         metrics:
           enabled: true
-          endpoint: "https://tfo-collector:4318/v2/metrics"
+          # gRPC OTLP (protocol: grpc above): dial the collector's gRPC listener
+          # on :4317 with NO URL path. All three signals share host:4317.
+          endpoint: "https://tfo-collector:4317"
         traces:
           enabled: true
-          endpoint: "https://tfo-collector:4318/v2/traces"
+          endpoint: "https://tfo-collector:4317"
         logs:
           enabled: true
-          endpoint: "https://tfo-collector:4318/v2/logs"
+          endpoint: "https://tfo-collector:4317"
 
     qan:
       enabled: true
@@ -835,13 +837,14 @@ tfoAgent:
           endpoint_version: v2
           metrics:
             enabled: false
-            endpoint: "https://tfo-collector:4318/v2/metrics"
+            # gRPC OTLP (protocol: grpc above): dial :4317 with NO URL path.
+            endpoint: "https://tfo-collector:4317"
           traces:
             enabled: false
-            endpoint: "https://tfo-collector:4318/v2/traces"
+            endpoint: "https://tfo-collector:4317"
           logs:
             enabled: false
-            endpoint: "https://tfo-collector:4318/v2/logs"
+            endpoint: "https://tfo-collector:4317"
 
       # QAN disabled for K8s Deployment (no DB collectors configured here)
       qan:
@@ -1410,6 +1413,16 @@ tfoBackend:
     type: ClusterIP
     annotations: {}
 
+  # -- TLS material for the native OTLP/gRPC receiver (port otlpGrpc above).
+  # When secretName is set the chart mounts the secret read-only at mountPath;
+  # the secret must provide keys otlp-grpc.crt + otlp-grpc.key, matching
+  # env.OTLP_GRPC_TLS_CERT / OTLP_GRPC_TLS_KEY. Leave empty to supply the cert by
+  # another mechanism (ESO/Vault/CSI). The backend fails closed when
+  # env.OTLP_GRPC_INSECURE=false and no cert is present.
+  otlpGrpcTls:
+    secretName: ""
+    mountPath: /etc/tfo/tls
+
   ingress:
     enabled: false
     className: "nginx"
@@ -1529,6 +1542,15 @@ tfoBackend:
     # OTLP
     OTLP_GRPC_ENDPOINT: "0.0.0.0:4317"
     OTLP_HTTP_ENDPOINT: "0.0.0.0:4318"
+    # Native OTLP/gRPC ingestion receiver (backend) — secure-by-default.
+    # Mount the TLS cert/key via tfoBackend.otlpGrpcTls below; the backend fails
+    # closed when OTLP_GRPC_INSECURE=false and no cert is present.
+    OTLP_GRPC_ENABLED: "true"
+    OTLP_GRPC_PORT: "4317"
+    OTLP_GRPC_HOST: "0.0.0.0"
+    OTLP_GRPC_TLS_CERT: "/etc/tfo/tls/otlp-grpc.crt"
+    OTLP_GRPC_TLS_KEY: "/etc/tfo/tls/otlp-grpc.key"
+    OTLP_GRPC_INSECURE: "false"
     # BullMQ
     BULLMQ_CONCURRENCY: "10"
     # Telemetry

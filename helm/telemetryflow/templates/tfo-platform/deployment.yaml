@@ -232,6 +232,19 @@ spec:
           {{- end }}
           resources:
             {{- toYaml .Values.tfoBackend.resources | nindent 12 }}
+          {{- if .Values.tfoBackend.otlpGrpcTls.secretName }}
+          # Native OTLP/gRPC receiver TLS cert/key (read-only)
+          volumeMounts:
+            - name: otlp-grpc-tls
+              mountPath: {{ .Values.tfoBackend.otlpGrpcTls.mountPath }}
+              readOnly: true
+          {{- end }}
+      {{- if .Values.tfoBackend.otlpGrpcTls.secretName }}
+      volumes:
+        - name: otlp-grpc-tls
+          secret:
+            secretName: {{ .Values.tfoBackend.otlpGrpcTls.secretName }}
+      {{- end }}
       {{- with .Values.tfoBackend.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
