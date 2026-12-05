@@ -64,7 +64,7 @@ tfoAgent:
       cadvisor:
         tls_skip_verify: true
       ebpf:
-        enabled: false
+        enabled: true
       fluent_bit:
         enabled: true
         tail:

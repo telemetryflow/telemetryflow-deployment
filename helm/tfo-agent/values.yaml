@@ -421,9 +421,10 @@ tfoAgent:
         cluster_provider: ""
         cluster_id: "${TELEMETRYFLOW_K8S_CLUSTER_ID}"
 
-      # ebpf: disabled by default — requires CAP_BPF + CAP_PERFMON + Linux 5.8+
+      # ebpf: ENABLED (network + tcp eBPF). Needs CAP_BPF + CAP_PERFMON + Linux 5.8+ on nodes.
+      # Cilium/Hubble OFF — set cilium.enabled=true ONLY on Cilium-CNI clusters with Hubble Relay.
       ebpf:
-        enabled: false
+        enabled: true
         interval: 15s
         collect_syscalls: true
         collect_network: true
@@ -755,7 +756,7 @@ tfoAgent:
           cluster_provider: ""
           cluster_id: "${TELEMETRYFLOW_K8S_CLUSTER_ID}"
         ebpf:
-          enabled: false
+          enabled: true
           interval: 15s
           collect_syscalls: true
           collect_network: true

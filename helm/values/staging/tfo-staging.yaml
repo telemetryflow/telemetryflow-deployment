@@ -93,7 +93,7 @@ tfoAgent:
       node_exporter:
         interval: 60s
       ebpf:
-        enabled: false
+        enabled: true
       # Fluent Bit (bundled in image since v1.1.9)
       fluent_bit:
         enabled: false
