@@ -1519,6 +1519,11 @@ tfoBackend:
     CORS_ORIGIN: "*"
     # RUM ingestion kill-switch (chart base default; per-env values override to "true")
     RUM_INGESTION_ENABLED: "false"
+    FLARE_RETENTION_DAYS: "30"
+    FLARE_MAX_PER_ORG: "100"
+    FLARE_MAX_BYTES_PER_ORG: "0"
+    FLARE_RETENTION_SCHEDULER_ENABLED: "true"
+    FLARE_SCAN_SCHEDULER_ENABLED: "true"
     # SSO Providers (all disabled by default — enable per-deployment in manifests)
     TELEMETRYFLOW_SSO_GOOGLE: "false"
     TELEMETRYFLOW_SSO_MICROSOFT: "false"

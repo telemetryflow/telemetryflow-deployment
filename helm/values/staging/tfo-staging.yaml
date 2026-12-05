@@ -424,6 +424,11 @@ tfoBackend:
     # RUM beacons POST straight to tfo-backend on this api host (ingress path:/);
     # customer-origin CORS is owned per-app by the RUM guard (see main.ts /v1/rum).
     RUM_INGESTION_ENABLED: "true"
+    FLARE_RETENTION_DAYS: "30"
+    FLARE_MAX_PER_ORG: "100"
+    FLARE_MAX_BYTES_PER_ORG: "0"
+    FLARE_RETENTION_SCHEDULER_ENABLED: "true"
+    FLARE_SCAN_SCHEDULER_ENABLED: "true"
 
     # ── Service Identity (TelemetryFlow) ──────────────────────────────────────────
     # Source: .env-telemetryflow [7] BACKEND — OPENTELEMETRY CONFIGURATION

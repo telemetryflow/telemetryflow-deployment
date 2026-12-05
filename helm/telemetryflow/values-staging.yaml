@@ -82,6 +82,11 @@ tfoBackend:
     AI_INTEL_MAX_DETECTION_RULES_PER_ORG: ""
     # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
     RETENTION_ARCHIVE_ALLOWED_BUCKETS: ""
+    FLARE_RETENTION_DAYS: "30"
+    FLARE_MAX_PER_ORG: "100"
+    FLARE_MAX_BYTES_PER_ORG: "0"
+    FLARE_RETENTION_SCHEDULER_ENABLED: "true"
+    FLARE_SCAN_SCHEDULER_ENABLED: "true"
     # Disable self-observability loop (main traffic amplifier in staging)
     OTEL_ENABLED: "false"
     OTEL_LOGS_ENABLED: "false"
