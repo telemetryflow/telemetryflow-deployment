@@ -1,4 +1,11 @@
 exporters:
+  # OTLP transport (DEFAULT = gRPC): the `otlp` exporter speaks gRPC to the
+  # collector's gRPC receiver on tfo_agent_collector_grpc_port (4317).
+  # HTTP alternative: replace this `otlp:` exporter with an `otlphttp:` one pointing
+  # at the collector HTTP receiver on tfo_agent_collector_http_port (4318), e.g.
+  #   otlphttp:
+  #     endpoint: "{{ tfo_agent_collector_host }}:{{ tfo_agent_collector_http_port | default(4318) }}"
+  # and list [otlphttp] instead of [otlp] in the pipelines' exporters below.
   otlp:
     endpoint: "{{ tfo_agent_collector_host }}:{{ tfo_agent_collector_grpc_port }}"
     tls:

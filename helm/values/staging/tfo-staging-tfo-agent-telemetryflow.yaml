@@ -32,8 +32,12 @@ tfoAgent:
 
   config:
     telemetryflow:
-      # gRPC transport: endpoints below dial the collector's gRPC ingress on :443
-      # (TLS), no /v2 path. Explicit for clarity; also the chart default.
+      # gRPC transport (DEFAULT): endpoints below dial the collector's gRPC ingress
+      # on :443 (TLS), no /v2 path. Explicit for clarity; also the chart default.
+      # HTTP alternative: set protocol: http and point the three exporter.otlp
+      # endpoints at the collector HTTP ingress WITH the /v2 path, e.g.
+      #   metrics "https://collector-staging.telemetryflow.id/v2/metrics" (traces/logs likewise)
+      #   — requires tfoCollector.httpIngress.enabled on the collector deployment.
       protocol: grpc
       tls:
         skip_verify: false

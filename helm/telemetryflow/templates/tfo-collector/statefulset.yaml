@@ -326,4 +326,39 @@ spec:
           {{- end }}
     {{- end }}
 {{- end }}
+{{- if .Values.tfoCollector.httpIngress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Values.tfoCollector.name }}-http
+  namespace: {{ include "telemetryflow.namespace" . }}
+  {{- with .Values.tfoCollector.httpIngress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.tfoCollector.httpIngress.className }}
+  ingressClassName: {{ .Values.tfoCollector.httpIngress.className }}
+  {{- end }}
+  {{- if .Values.tfoCollector.httpIngress.tls }}
+  tls:
+    {{- toYaml .Values.tfoCollector.httpIngress.tls | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range .Values.tfoCollector.httpIngress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                name: {{ $.Values.tfoCollector.name }}
+                port:
+                  number: {{ $.Values.tfoCollector.ports.otlpHttp }}
+          {{- end }}
+    {{- end }}
+{{- end }}
 {{- end }}

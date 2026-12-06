@@ -61,6 +61,14 @@ global:
 tfoAgent:
   enabled: true
   name: tfo-agent
+
+  # -- OTLP transport for agent → collector export: "grpc" (default) or "http".
+  # grpc: exporter dials the collector gRPC receiver on :4317 (no URL path).
+  # http: the chart rewrites the in-cluster default endpoints to the collector
+  #       HTTP receiver on :4318 with the /v2/<signal> path and sets protocol http.
+  # Endpoints overridden to an external host (per-env overlays) are left as-is.
+  transport: grpc
+
   image:
     repository: telemetryflow/telemetryflow-agent
     # Historical: 1.3.1 had a memory leak + busy retry loop (buffer_retry_sink)
@@ -600,8 +608,14 @@ tfoAgent:
         endpoint_version: v2
         metrics:
           enabled: true
-          # gRPC OTLP (protocol: grpc above): dial the collector's gRPC listener
-          # on :4317 with NO URL path. All three signals share host:4317.
+          # OTLP transport is chosen by telemetryflow.protocol above (grpc = default).
+          # gRPC (DEFAULT, active): dial the collector gRPC listener on :4317 with NO
+          # URL path; all three signals share host:4317.
+          # HTTP alternative: set telemetryflow.protocol: http and change the three
+          # endpoints to the collector HTTP receiver on :4318 WITH the /v2 path:
+          #   metrics "https://tfo-collector:4318/v2/metrics"
+          #   traces  "https://tfo-collector:4318/v2/traces"
+          #   logs    "https://tfo-collector:4318/v2/logs"
           endpoint: "https://tfo-collector:4317"
         traces:
           enabled: true
@@ -837,7 +851,11 @@ tfoAgent:
           endpoint_version: v2
           metrics:
             enabled: false
-            # gRPC OTLP (protocol: grpc above): dial :4317 with NO URL path.
+            # OTLP transport is chosen by telemetryflow.protocol above (grpc = default).
+            # gRPC (DEFAULT, active): dial :4317 with NO URL path.
+            # HTTP alternative: set telemetryflow.protocol: http and change the three
+            # endpoints to the collector HTTP receiver on :4318 WITH the /v2 path, e.g.
+            #   metrics "https://tfo-collector:4318/v2/metrics" (traces/logs likewise).
             endpoint: "https://tfo-collector:4317"
           traces:
             enabled: false
@@ -1020,6 +1038,30 @@ tfoCollector:
       - secretName: tfo-collector-grpc-tls
         hosts:
           - grpc.collector.telemetryflow.id
+
+  # -- OTLP/HTTP ingress (opt-in). Sibling to grpcIngress for agents that export
+  # OTLP over HTTP instead of gRPC. Fronts the collector's OTLP HTTP Service
+  # (port otlpHttp / 4318) over TLS. Same tfoBackend.ingress structure, but with
+  # NO backend-protocol GRPC annotation (plain HTTP/1.1+2). Disabled by default so
+  # base renders stay unchanged; enable it in the environment overlay when HTTP
+  # ingestion is wanted alongside (or instead of) gRPC.
+  httpIngress:
+    enabled: false
+    className: "nginx"
+    annotations:
+      # Secure-by-default: cert-manager issues the TLS cert and nginx forces HTTPS.
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+      nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    hosts:
+      - host: collector.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: tfo-collector-http-tls
+        hosts:
+          - collector.telemetryflow.id
 
   # -- Collector config (gateway mode — receives from agents, exports to backend)
   # Mirrors tfo-collector.yaml with K8s adaptations (k8s_attributes, otlp_http/backend)

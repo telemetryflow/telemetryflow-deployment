@@ -148,3 +148,37 @@ affinity:
   {{- toYaml . | nindent 2 }}
 {{- end }}
 {{- end }}
+
+{{/*
+Render an agent config block with the chosen OTLP transport applied.
+Input: dict "cfg" <agent config map> "root" <$>.
+tfoAgent.transport selects the transport: "grpc" (default) or "http".
+- grpc (DEFAULT): no-op — the config is emitted verbatim, so base renders are
+  byte-identical.
+- http: rewrite the IN-CLUSTER default gRPC endpoints
+  (https://<tfoCollector.name>:<ports.otlpGrpc>) to the HTTP receiver
+  (https://<tfoCollector.name>:<ports.otlpHttp>/v2/<signal>) and set
+  telemetryflow.protocol: http. Endpoints overridden to a non-default host
+  (e.g. an external ingress in a per-env overlay) are left untouched.
+*/}}
+{{- define "tfo.agentConfig" -}}
+{{- $cfg := .cfg -}}
+{{- $root := .root -}}
+{{- if eq ($root.Values.tfoAgent.transport | default "grpc") "http" -}}
+{{- $cfg = deepCopy .cfg -}}
+{{- $grpcEp := printf "https://%s:%v" $root.Values.tfoCollector.name $root.Values.tfoCollector.ports.otlpGrpc -}}
+{{- if hasKey $cfg "telemetryflow" -}}{{- $_ := set (index $cfg "telemetryflow") "protocol" "http" -}}{{- end -}}
+{{- if hasKey $cfg "exporter" -}}{{- if hasKey $cfg.exporter "otlp" -}}
+{{- $otlp := index $cfg.exporter "otlp" -}}
+{{- range $sig := (list "metrics" "traces" "logs") -}}
+{{- if hasKey $otlp $sig -}}
+{{- $sm := index $otlp $sig -}}
+{{- if eq (toString (index $sm "endpoint")) $grpcEp -}}
+{{- $_ := set $sm "endpoint" (printf "https://%s:%v/v2/%s" $root.Values.tfoCollector.name $root.Values.tfoCollector.ports.otlpHttp $sig) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}{{- end -}}
+{{- end -}}
+{{- toYaml $cfg -}}
+{{- end -}}
