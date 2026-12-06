@@ -404,6 +404,16 @@ tfoBackend:
             pathType: Prefix
     tls: []
 
+  # Native OTLP/gRPC receiver TLS material. When secretName is set the chart
+  # mounts the secret read-only at mountPath (see tfo-platform/deployment.yaml);
+  # the backend reads it via env.OTLP_GRPC_TLS_CERT / OTLP_GRPC_TLS_KEY below.
+  # The secret keys MUST be otlp-grpc.crt / otlp-grpc.key. Provision it with
+  # scripts/generate-otlp-grpc-tls.sh (self-signed, SAN = in-cluster DNS) BEFORE
+  # `helm upgrade` — no key material is committed to this public repo.
+  otlpGrpcTls:
+    secretName: tfo-backend-otlp-grpc-tls
+    mountPath: /etc/tfo/tls
+
   env:
     # ── Application ───────────────────────────────────────────────────────────
     APP_NAME: "TelemetryFlow"
@@ -451,6 +461,21 @@ tfoBackend:
     OTEL_EXPORTER_OTLP_ENDPOINT: "http://tfo-collector.observability.svc.cluster.local:4318"
     OTEL_COLLECTOR_ENDPOINT: "http://tfo-collector.observability.svc.cluster.local:4318"
     TELEMETRYFLOW_BACKEND_OTLP_ENDPOINT: "http://tfo-backend.observability.svc.cluster.local:3100"
+
+    # ── Native OTLP/gRPC receiver (secure-by-default: TLS required) ─────────────
+    # The backend serves a native OTLP/gRPC receiver on :4317 alongside HTTP OTLP.
+    # TLS is REQUIRED (OTLP_GRPC_INSECURE=false); the server cert/key are mounted
+    # read-only at /etc/tfo/tls from the tfoBackend.otlpGrpcTls secret above —
+    # create it with scripts/generate-otlp-grpc-tls.sh BEFORE `helm upgrade`.
+    # Fail-safe: if the cert is absent the backend logs a warning and skips ONLY
+    # the gRPC receiver (HTTP OTLP ingest on :4318 and the HTTP API stay up); it
+    # never crash-loops and never serves plaintext implicitly.
+    OTLP_GRPC_ENABLED: "true"
+    OTLP_GRPC_HOST: "0.0.0.0"
+    OTLP_GRPC_PORT: "4317"
+    OTLP_GRPC_TLS_CERT: "/etc/tfo/tls/otlp-grpc.crt"
+    OTLP_GRPC_TLS_KEY: "/etc/tfo/tls/otlp-grpc.key"
+    OTLP_GRPC_INSECURE: "false"
 
     # ── Database ───────────────────────────────────────────────────────────────────
     # Source: .env-telemetryflow [9] POSTGRESQL + [10] CLICKHOUSE
