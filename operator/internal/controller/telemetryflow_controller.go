@@ -668,7 +668,18 @@ func (r *TelemetryFlowReconciler) reconcileNATS(ctx context.Context, tf *telemet
 }
 
 func (r *TelemetryFlowReconciler) reconcileBackend(ctx context.Context, tf *telemetryflowv1alpha1.TelemetryFlow) error {
-	spec := tf.Spec.Backend
+	deploy := r.buildBackendDeployment(tf, tf.Spec.Backend)
+	svc := r.buildBackendService(tf, tf.Spec.Backend)
+	if err := r.reconcileService(ctx, svc, tf); err != nil {
+		return err
+	}
+	return r.reconcileDeployment(ctx, deploy, tf)
+}
+
+// buildBackendDeployment builds the backend Deployment: app/REST port 8080 plus
+// the native OTLP/gRPC receiver port 4317, the OTLP/gRPC+TLS env, and (only when
+// a TLS secret is configured) a read-only cert/key mount at backendOTLPGrpcTLSMountPath.
+func (r *TelemetryFlowReconciler) buildBackendDeployment(tf *telemetryflowv1alpha1.TelemetryFlow, spec telemetryflowv1alpha1.BackendSpec) *appsv1.Deployment {
 	replicas := spec.Replicas
 	if replicas == 0 {
 		replicas = 1
@@ -678,12 +689,38 @@ func (r *TelemetryFlowReconciler) reconcileBackend(ctx context.Context, tf *tele
 		image = "telemetryflow/backend:latest"
 	}
 
-	deploy := r.buildDeploymentFull(tf, "backend", image, replicas, spec.Resources, []corev1.ContainerPort{{ContainerPort: 8080, Name: "http"}}, spec.Scheduling)
-	svc := r.buildServiceFull(tf, "backend", 8080, serviceAnnotations(spec.Service), serviceType(spec.Service))
-	if err := r.reconcileService(ctx, svc, tf); err != nil {
-		return err
+	ports := []corev1.ContainerPort{
+		{ContainerPort: 8080, Name: "http"},
+		{ContainerPort: 4317, Name: "otlp-grpc"},
 	}
-	return r.reconcileDeployment(ctx, deploy, tf)
+	deploy := r.buildDeploymentFull(tf, "backend", image, replicas, spec.Resources, ports, spec.Scheduling)
+
+	container := &deploy.Spec.Template.Spec.Containers[0]
+	container.Env = r.buildBackendEnv(tf, spec)
+
+	// Mount the OTLP/gRPC TLS cert/key only when a secret is configured. When it
+	// is absent the backend serves gRPC only if OTLP_GRPC_INSECURE allows it;
+	// otherwise it skips the gRPC receiver (no crash).
+	if spec.OTLPGrpcTLSSecretName != "" {
+		deploy.Spec.Template.Spec.Volumes = append(deploy.Spec.Template.Spec.Volumes, corev1.Volume{
+			Name: "otlp-grpc-tls",
+			VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{
+				SecretName: spec.OTLPGrpcTLSSecretName,
+			}},
+		})
+		container.VolumeMounts = append(container.VolumeMounts, corev1.VolumeMount{
+			Name: "otlp-grpc-tls", MountPath: backendOTLPGrpcTLSMountPath, ReadOnly: true,
+		})
+	}
+	return deploy
+}
+
+// buildBackendService exposes the backend app port 8080 and the OTLP/gRPC port 4317.
+func (r *TelemetryFlowReconciler) buildBackendService(tf *telemetryflowv1alpha1.TelemetryFlow, spec telemetryflowv1alpha1.BackendSpec) *corev1.Service {
+	return r.buildMultiPortServiceFull(tf, "backend", []corev1.ServicePort{
+		{Port: 8080, TargetPort: intstr.FromInt(8080), Protocol: corev1.ProtocolTCP, Name: "http"},
+		{Port: 4317, TargetPort: intstr.FromInt(4317), Protocol: corev1.ProtocolTCP, Name: "otlp-grpc"},
+	}, serviceAnnotations(spec.Service), serviceType(spec.Service))
 }
 
 func (r *TelemetryFlowReconciler) reconcileFrontend(ctx context.Context, tf *telemetryflowv1alpha1.TelemetryFlow) error {
@@ -1043,6 +1080,32 @@ func (r *TelemetryFlowReconciler) buildAgentK8sConfigMap(tf *telemetryflowv1alph
 // =============================================================================
 // Env builders
 // =============================================================================
+
+// Native OTLP/gRPC receiver on the platform backend. Secure-by-default: gRPC
+// enabled, TLS required (OTLP_GRPC_INSECURE=false), cert/key served from a
+// mounted kubernetes.io/tls secret. Paths mirror the helm chart wiring.
+const (
+	backendOTLPGrpcTLSMountPath = "/etc/tfo/tls"
+	backendOTLPGrpcTLSCertPath  = backendOTLPGrpcTLSMountPath + "/otlp-grpc.crt"
+	backendOTLPGrpcTLSKeyPath   = backendOTLPGrpcTLSMountPath + "/otlp-grpc.key"
+)
+
+// buildBackendEnv returns the backend container env: the native OTLP/gRPC+TLS
+// receiver keys with secure defaults, followed by any CR-provided overrides.
+func (r *TelemetryFlowReconciler) buildBackendEnv(tf *telemetryflowv1alpha1.TelemetryFlow, spec telemetryflowv1alpha1.BackendSpec) []corev1.EnvVar {
+	env := []corev1.EnvVar{
+		{Name: "OTLP_GRPC_ENABLED", Value: "true"},
+		{Name: "OTLP_GRPC_HOST", Value: "0.0.0.0"},
+		{Name: "OTLP_GRPC_PORT", Value: "4317"},
+		{Name: "OTLP_GRPC_INSECURE", Value: "false"},
+		{Name: "OTLP_GRPC_TLS_CERT", Value: backendOTLPGrpcTLSCertPath},
+		{Name: "OTLP_GRPC_TLS_KEY", Value: backendOTLPGrpcTLSKeyPath},
+	}
+	for _, e := range spec.Env {
+		env = append(env, corev1.EnvVar{Name: e.Name, Value: e.Value})
+	}
+	return env
+}
 
 func (r *TelemetryFlowReconciler) buildCollectorEnv(tf *telemetryflowv1alpha1.TelemetryFlow, spec telemetryflowv1alpha1.CollectorSpec) []corev1.EnvVar {
 	env := []corev1.EnvVar{

@@ -129,6 +129,12 @@ type BackendSpec struct {
 	Ingress        *ComponentIngressSpec `json:"ingress,omitempty"`
 	Autoscaling    *AutoscalingSpec      `json:"autoscaling,omitempty"`
 	ServiceAccount ServiceAccountSpec    `json:"serviceAccount,omitempty"`
+	// OTLPGrpcTLSSecretName names a kubernetes.io/tls secret holding the cert/key
+	// that the backend's native OTLP/gRPC receiver serves. When set, the operator
+	// mounts it read-only at /etc/tfo/tls; when empty no cert is mounted and the
+	// backend fails closed if OTLP_GRPC_INSECURE is false. Mirrors the
+	// ComponentIngressSpec.TLSSecretName convention.
+	OTLPGrpcTLSSecretName string `json:"otlpGrpcTlsSecretName,omitempty"`
 }
 
 type FrontendSpec struct {
