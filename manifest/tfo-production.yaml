@@ -70,7 +70,7 @@ tfoBackend:
   env:
     NODE_ENV: production
     # Native OTLP/gRPC ingestion receiver (backend) — secure-by-default.
-    OTLP_GRPC_ENABLED: "true"
+    OTLP_GRPC_ENABLED: "false"
     OTLP_GRPC_PORT: "4317"
     OTLP_GRPC_HOST: "0.0.0.0"
     OTLP_GRPC_INSECURE: "false"
