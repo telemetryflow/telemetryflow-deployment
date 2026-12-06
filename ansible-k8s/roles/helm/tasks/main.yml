@@ -106,6 +106,10 @@
   loop:
     - "deploy-{{ telemetryflow_env }}.sh"
     - install-crds.sh
+    # deploy-<env>.sh mints the OTLP/gRPC TLS secret via this helper
+    # (idempotent, before helm). It MUST be in the bundle or that call fails
+    # with "generate-otlp-grpc-tls.sh: No such file or directory" on the master.
+    - generate-otlp-grpc-tls.sh
 
 - name: Uninstall previous release (demo starts clean)
   # Demo redeployments must not inherit state from a previous run: the seeds
