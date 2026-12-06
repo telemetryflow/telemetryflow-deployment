@@ -36,6 +36,9 @@ tfoAgent:
     # NOTE: the effective key is telemetryflow.tls.skip_verify — the OTLP exporter
     # config has no skip-verify field.
     telemetryflow:
+      # gRPC transport: endpoints below dial the collector's gRPC ingress on :443
+      # (TLS), no /v2 path. Explicit for clarity; also the chart default.
+      protocol: grpc
       tls:
         skip_verify: false
     # OTLP exporter — telemetry goes to the TFO platform collector, which then
@@ -48,13 +51,13 @@ tfoAgent:
         enabled: true
         metrics:
           enabled: true
-          endpoint: "https://collector.telemetryflow.id/v2/metrics"
+          endpoint: "https://grpc.collector.telemetryflow.id"
         traces:
           enabled: true
-          endpoint: "https://collector.telemetryflow.id/v2/traces"
+          endpoint: "https://grpc.collector.telemetryflow.id"
         logs:
           enabled: true
-          endpoint: "https://collector.telemetryflow.id/v2/logs"
+          endpoint: "https://grpc.collector.telemetryflow.id"
 
     agent:
       labels:                      # labels attached to metrics
@@ -110,7 +113,7 @@ tfoAgent:
     # documentation only. The effective destination for telemetry is
     # exporter.otlp.*.endpoint above; keep the two in sync by hand.
     collector:
-      name: collector.telemetryflow.id
+      name: grpc.collector.telemetryflow.id
       port: 443
 
   # Kubernetes cluster monitoring — single-replica Deployment (tfo-agent-k8s)
@@ -126,6 +129,8 @@ tfoAgent:
         memory: "512Mi"
     config:
       telemetryflow:
+        # gRPC transport (see DaemonSet note above). Explicit for clarity.
+        protocol: grpc
         tls:
           skip_verify: false
       # Same routing as the DaemonSet: telemetry to the platform collector.
@@ -136,13 +141,13 @@ tfoAgent:
           enabled: true
           metrics:
             enabled: true
-            endpoint: "https://collector.telemetryflow.id/v2/metrics"
+            endpoint: "https://grpc.collector.telemetryflow.id"
           traces:
             enabled: true
-            endpoint: "https://collector.telemetryflow.id/v2/traces"
+            endpoint: "https://grpc.collector.telemetryflow.id"
           logs:
             enabled: true
-            endpoint: "https://collector.telemetryflow.id/v2/logs"
+            endpoint: "https://grpc.collector.telemetryflow.id"
       collectors:
         kubernetes:
           sync_interval: 60s

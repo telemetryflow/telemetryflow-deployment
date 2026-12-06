@@ -291,4 +291,39 @@ spec:
       app.kubernetes.io/name: {{ .Values.tfoCollector.name }}
       app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
+{{- if .Values.tfoCollector.grpcIngress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Values.tfoCollector.name }}-grpc
+  namespace: {{ include "telemetryflow.namespace" . }}
+  {{- with .Values.tfoCollector.grpcIngress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.tfoCollector.grpcIngress.className }}
+  ingressClassName: {{ .Values.tfoCollector.grpcIngress.className }}
+  {{- end }}
+  {{- if .Values.tfoCollector.grpcIngress.tls }}
+  tls:
+    {{- toYaml .Values.tfoCollector.grpcIngress.tls | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range .Values.tfoCollector.grpcIngress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                name: {{ $.Values.tfoCollector.name }}
+                port:
+                  number: {{ $.Values.tfoCollector.ports.otlpGrpc }}
+          {{- end }}
+    {{- end }}
+{{- end }}
 {{- end }}

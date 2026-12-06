@@ -26,6 +26,21 @@ tfoCollector:
   enabled: true
   name: tfo-collector-telemetryflow
 
+  # Serve OTLP/gRPC externally so gRPC agents reach this collector over TLS.
+  # Staging overrides the host; annotations (cert-manager letsencrypt-prod, nginx
+  # backend-protocol GRPC, ssl-redirect) and className come from base values.
+  grpcIngress:
+    enabled: true
+    hosts:
+      - host: grpc.collector-staging.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: tfo-collector-grpc-tls
+        hosts:
+          - grpc.collector-staging.telemetryflow.id
+
   image:
     pullPolicy: Always
 

@@ -992,6 +992,35 @@ tfoCollector:
     type: ClusterIP
     annotations: {}
 
+  # -- OTLP/gRPC ingress (opt-in). Fronts the collector's OTLP gRPC Service
+  # (port otlpGrpc / 4317) over TLS for external agents that export via gRPC.
+  # Mirrors the tfoBackend.ingress pattern; the only extra annotation is
+  # nginx backend-protocol GRPC so nginx speaks h2c to the collector.
+  # Disabled by default so base renders stay unchanged and do not collide with
+  # any out-of-cluster ingress already serving the collector host. Enable it in
+  # the environment overlay where the platform collector is actually deployed.
+  grpcIngress:
+    enabled: false
+    className: "nginx"
+    annotations:
+      # Secure-by-default: cert-manager issues the TLS cert and nginx forces HTTPS.
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+      nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+      # gRPC backend: nginx must proxy HTTP/2 (h2c) to the collector's OTLP gRPC port.
+      nginx.ingress.kubernetes.io/backend-protocol: "GRPC"
+    hosts:
+      - host: grpc.collector.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    # Secure-by-default: TLS terminates at the ingress. Override hosts/secretName
+    # per environment; the template only emits the tls block when non-empty.
+    tls:
+      - secretName: tfo-collector-grpc-tls
+        hosts:
+          - grpc.collector.telemetryflow.id
+
   # -- Collector config (gateway mode — receives from agents, exports to backend)
   # Mirrors tfo-collector.yaml with K8s adaptations (k8s_attributes, otlp_http/backend)
   config:

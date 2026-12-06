@@ -24,6 +24,12 @@ tfoCollector:
   enabled: true
   name: tfo-collector-telemetryflow
 
+  # Serve OTLP/gRPC externally so gRPC agents reach this collector over TLS.
+  # Host/annotations/TLS secret come from base values (grpc.collector.telemetryflow.id,
+  # cert-manager letsencrypt-prod, nginx backend-protocol GRPC, tfo-collector-grpc-tls).
+  grpcIngress:
+    enabled: true
+
   image:
     pullPolicy: Always
 
