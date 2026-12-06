@@ -64,9 +64,20 @@ global:
 # Deployment (tfo-agent-k8s): single-replica K8s state collector + sync
 ##############################################################################
 tfoAgent:
+  # ── Option B — in-cluster TLS, zero internet egress ─────────────────────────
+  # OTLP (high-volume ingestion) exports to tfo-collector:4317 over gRPC+TLS on
+  # the INTERNAL network — the collector serves TLS there (tfoCollector.otlpGrpcTls).
+  # Self-signed cert (SAN = tfo-collector in-cluster DNS) → agent skip_verify:true.
+  # The backend REST hop (QAN + registration/heartbeat on :3100) has NO in-cluster
+  # TLS listener, so it stays PLAINTEXT in-cluster (explicit http:// is preserved
+  # by the agent even with tls.enabled). Nothing hairpins to the ingress → no egress.
+  # PROD NOTE: for verified TLS, swap the self-signed cert for a cert-manager
+  # Certificate and set tls.skip_verify:false + ca_file (see tfoCollector below).
   endpoints:
     backend: "http://tfo-backend.observability.svc.cluster.local:3100/api/v2"
-    otlp: "http://tfo-collector.observability.svc.cluster.local:4318"
+    otlp: "https://tfo-collector.observability.svc.cluster.local:4317"
+  # Config-FILE overrides (skip_verify + plaintext backend/QAN) are in the config:
+  # and kubernetes.config: blocks below (merged there to avoid duplicate YAML keys).
   # Kubernetes provider passed to auto-registration (find-or-create on startup)
   clusterProvider: rancher
   image:
@@ -94,6 +105,14 @@ tfoAgent:
 
   # Production: 15s collection interval (default from base values), eBPF off until verified
   config:
+    # Option B: trust the self-signed in-cluster collector cert (skip_verify) and
+    # keep the backend REST hop (QAN + heartbeat on :3100) PLAINTEXT in-cluster.
+    telemetryflow:
+      backend_endpoint: "http://tfo-backend.observability.svc.cluster.local:3100/api/v2"
+      tls:
+        skip_verify: true
+    qan:
+      endpoint: "http://tfo-backend.observability.svc.cluster.local:3100"
     collectors:
       node_exporter:
         interval: 60s
@@ -142,6 +161,14 @@ tfoAgent:
         cpu: "500m"
         memory: "512Mi"
     config:
+      # Option B (same as the DaemonSet): skip_verify for the self-signed
+      # collector cert + plaintext backend REST hop (:3100).
+      telemetryflow:
+        backend_endpoint: "http://tfo-backend.observability.svc.cluster.local:3100/api/v2"
+        tls:
+          skip_verify: true
+      qan:
+        endpoint: "http://tfo-backend.observability.svc.cluster.local:3100"
       collectors:
         kubernetes:
           sync_interval: 60s
@@ -194,8 +221,26 @@ tfoCollector:
     enabled: true
     minAvailable: 1
 
+  # Option B — serve the in-cluster OTLP/gRPC receiver (:4317) over TLS so agents
+  # export gRPC+TLS on the internal network (no AWS internet egress). Self-signed
+  # cert minted by scripts/generate-otlp-grpc-tls.sh SERVICE=tfo-collector
+  # SECRET_NAME=tfo-collector-grpc-tls, provisioned BEFORE helm upgrade by the
+  # deploy script. PROD: for verified TLS, replace with a cert-manager Certificate
+  # (same mountPath/keys) and set the agent tls.skip_verify:false + ca_file.
+  otlpGrpcTls:
+    secretName: tfo-collector-grpc-tls
+    mountPath: /etc/tfo/tls
+
   config:
     receivers:
+      # TLS for the :4317 gRPC receiver — cert/key from the otlpGrpcTls secret
+      # mounted above. Deep-merges onto the chart-default tfootlp receiver.
+      tfootlp:
+        protocols:
+          grpc:
+            tls:
+              cert_file: /etc/tfo/tls/otlp-grpc.crt
+              key_file: /etc/tfo/tls/otlp-grpc.key
       prometheus/infra:
         config:
           scrape_configs:
