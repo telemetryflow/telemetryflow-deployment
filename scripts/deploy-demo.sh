@@ -206,6 +206,25 @@ if [[ "${RESET_CLICKHOUSE}" == "true" ]]; then
   echo ""
 fi
 
+# ---------------------------------------------------------------------------
+# OTLP/gRPC receiver TLS secret (secure-by-default: gRPC ingest REQUIRES TLS).
+# Provision the Secret the backend mounts at /etc/tfo/tls BEFORE the backend is
+# deployed so the pod can mount it on first start (otherwise the secret-volume
+# fails MountVolume.SetUp and the pod never starts). Idempotent: minted ONLY
+# when absent, so a normal redeploy reuses the existing cert (no churn).
+# Override via OTLP_GRPC_TLS_SECRET / OTLP_GRPC_TLS_SERVICE.
+# ---------------------------------------------------------------------------
+OTLP_GRPC_TLS_SECRET="${OTLP_GRPC_TLS_SECRET:-tfo-backend-otlp-grpc-tls}"
+if kubectl get secret "${OTLP_GRPC_TLS_SECRET}" -n "${NAMESPACE}" >/dev/null 2>&1; then
+  echo "==> OTLP/gRPC TLS secret '${OTLP_GRPC_TLS_SECRET}' present — skipping (idempotent)."
+else
+  echo "==> OTLP/gRPC TLS secret '${OTLP_GRPC_TLS_SECRET}' MISSING — minting via generate-otlp-grpc-tls.sh..."
+  NAMESPACE="${NAMESPACE}" SECRET_NAME="${OTLP_GRPC_TLS_SECRET}" \
+    SERVICE="${OTLP_GRPC_TLS_SERVICE:-tfo-backend}" \
+    bash "${SCRIPT_DIR}/generate-otlp-grpc-tls.sh" --apply
+fi
+echo ""
+
 echo "==> Running helm upgrade --install..."
 
 helm upgrade --install "${RELEASE}" "${CHART_DIR}" \

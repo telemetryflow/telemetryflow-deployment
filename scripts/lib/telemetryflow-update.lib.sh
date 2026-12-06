@@ -187,6 +187,27 @@ tfu_rollback() {
 }
 
 # ---------------------------------------------------------------------------
+# OTLP/gRPC receiver TLS secret (secure-by-default: gRPC ingest REQUIRES TLS).
+# Provision the Secret the backend mounts at /etc/tfo/tls BEFORE helm upgrade
+# so the pod can mount it (otherwise the secret-volume fails MountVolume.SetUp
+# and the pod never starts). Idempotent: minted ONLY when absent, so a normal
+# update reuses the existing cert (no churn). Override via
+# OTLP_GRPC_TLS_SECRET / OTLP_GRPC_TLS_SERVICE.
+# ---------------------------------------------------------------------------
+tfu_ensure_otlp_grpc_tls() {
+  local secret="${OTLP_GRPC_TLS_SECRET:-tfo-backend-otlp-grpc-tls}"
+  if kubectl get secret "${secret}" -n "${NAMESPACE}" >/dev/null 2>&1; then
+    tfu_info "OTLP/gRPC TLS secret '${secret}' present — skipping (idempotent)."
+  else
+    tfu_info "OTLP/gRPC TLS secret '${secret}' MISSING — minting via generate-otlp-grpc-tls.sh..."
+    NAMESPACE="${NAMESPACE}" SECRET_NAME="${secret}" \
+      SERVICE="${OTLP_GRPC_TLS_SERVICE:-tfo-backend}" \
+      bash "${SCRIPT_DIR}/generate-otlp-grpc-tls.sh" --apply
+  fi
+  echo ""
+}
+
+# ---------------------------------------------------------------------------
 # helm upgrade (no --install, no uninstall)
 # ---------------------------------------------------------------------------
 tfu_upgrade() {
@@ -283,6 +304,7 @@ tfu_main() {
     tfu_rollback
     exit 0
   fi
+  tfu_ensure_otlp_grpc_tls
   tfu_upgrade
   tfu_rollouts
   tfu_postcheck
