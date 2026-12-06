@@ -225,6 +225,25 @@ else
 fi
 echo ""
 
+# ---------------------------------------------------------------------------
+# Collector OTLP/gRPC receiver TLS secret (demo: agents export in-cluster over
+# gRPC+TLS on tfo-collector:4317, no internet egress). The collector mounts this
+# at /etc/tfo/tls (tfoCollector.otlpGrpcTls); SAN = tfo-collector in-cluster DNS.
+# Same generator, SERVICE=tfo-collector. Idempotent. Minted BEFORE helm upgrade
+# so the collector pod can mount it on first start.
+# Override via COLLECTOR_OTLP_GRPC_TLS_SECRET / COLLECTOR_OTLP_GRPC_TLS_SERVICE.
+# ---------------------------------------------------------------------------
+COLLECTOR_OTLP_GRPC_TLS_SECRET="${COLLECTOR_OTLP_GRPC_TLS_SECRET:-tfo-collector-grpc-tls}"
+if kubectl get secret "${COLLECTOR_OTLP_GRPC_TLS_SECRET}" -n "${NAMESPACE}" >/dev/null 2>&1; then
+  echo "==> Collector OTLP/gRPC TLS secret '${COLLECTOR_OTLP_GRPC_TLS_SECRET}' present — skipping (idempotent)."
+else
+  echo "==> Collector OTLP/gRPC TLS secret '${COLLECTOR_OTLP_GRPC_TLS_SECRET}' MISSING — minting via generate-otlp-grpc-tls.sh..."
+  NAMESPACE="${NAMESPACE}" SECRET_NAME="${COLLECTOR_OTLP_GRPC_TLS_SECRET}" \
+    SERVICE="${COLLECTOR_OTLP_GRPC_TLS_SERVICE:-tfo-collector}" \
+    bash "${SCRIPT_DIR}/generate-otlp-grpc-tls.sh" --apply
+fi
+echo ""
+
 echo "==> Running helm upgrade --install..."
 
 helm upgrade --install "${RELEASE}" "${CHART_DIR}" \

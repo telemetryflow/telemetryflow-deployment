@@ -216,6 +216,15 @@ spec:
             - name: config
               mountPath: /conf
               readOnly: true
+            {{- if .Values.tfoCollector.otlpGrpcTls.secretName }}
+            # OTLP/gRPC receiver TLS material (:4317). Secret keys MUST be
+            # otlp-grpc.crt / otlp-grpc.key — the receiver tls.cert_file/key_file
+            # reference them under this mountPath. Provision with
+            # scripts/generate-otlp-grpc-tls.sh SERVICE=tfo-collector.
+            - name: otlp-grpc-tls
+              mountPath: {{ .Values.tfoCollector.otlpGrpcTls.mountPath }}
+              readOnly: true
+            {{- end }}
             {{- if .Values.tfoCollector.persistence.enabled }}
             - name: storage
               mountPath: {{ .Values.tfoCollector.persistence.mountPath }}
@@ -224,6 +233,11 @@ spec:
         - name: config
           configMap:
             name: {{ .Values.tfoCollector.name }}-config
+        {{- if .Values.tfoCollector.otlpGrpcTls.secretName }}
+        - name: otlp-grpc-tls
+          secret:
+            secretName: {{ .Values.tfoCollector.otlpGrpcTls.secretName }}
+        {{- end }}
       {{- with .Values.tfoCollector.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

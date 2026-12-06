@@ -1063,6 +1063,17 @@ tfoCollector:
         hosts:
           - collector.telemetryflow.id
 
+  # -- TLS material for the native OTLP/gRPC receiver (:4317), so agents export
+  # in-cluster over gRPC+TLS (no internet egress) instead of hairpinning through
+  # the ingress. When secretName is set the chart mounts it read-only at mountPath
+  # and the receiver's protocols.grpc.tls.{cert_file,key_file} (set per-env) load
+  # from there. Secret keys MUST be otlp-grpc.crt / otlp-grpc.key. Provision with
+  # scripts/generate-otlp-grpc-tls.sh SERVICE=tfo-collector SECRET_NAME=tfo-collector-grpc-tls.
+  # Empty (default) = plaintext :4317 (east-west behind a NetworkPolicy/mesh).
+  otlpGrpcTls:
+    secretName: ""
+    mountPath: /etc/tfo/tls
+
   # -- Collector config (gateway mode — receives from agents, exports to backend)
   # Mirrors tfo-collector.yaml with K8s adaptations (k8s_attributes, otlp_http/backend)
   config:
