@@ -33,7 +33,7 @@ tfo_backend_nats_port: "{{ tfo_nats_client_port }}"
 # containing otlp-grpc.crt/otlp-grpc.key to mount it read-only at /etc/tfo/tls;
 # the backend fails closed when insecure=false and no cert is present. For a
 # trusted plaintext link set tfo_backend_otlp_grpc_insecure: "true".
-tfo_backend_otlp_grpc_enabled: "false"
+tfo_backend_otlp_grpc_enabled: "true"
 tfo_backend_otlp_grpc_port: 4317
 tfo_backend_otlp_grpc_host: "0.0.0.0"
 tfo_backend_otlp_grpc_insecure: "false"

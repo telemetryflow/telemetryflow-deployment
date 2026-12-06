@@ -1616,7 +1616,7 @@ tfoBackend:
     # Native OTLP/gRPC ingestion receiver (backend) — secure-by-default.
     # Mount the TLS cert/key via tfoBackend.otlpGrpcTls below; the backend fails
     # closed when OTLP_GRPC_INSECURE=false and no cert is present.
-    OTLP_GRPC_ENABLED: "false"
+    OTLP_GRPC_ENABLED: "true"
     OTLP_GRPC_PORT: "4317"
     OTLP_GRPC_HOST: "0.0.0.0"
     OTLP_GRPC_TLS_CERT: "/etc/tfo/tls/otlp-grpc.crt"
