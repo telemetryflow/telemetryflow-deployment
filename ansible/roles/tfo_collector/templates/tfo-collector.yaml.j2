@@ -3,6 +3,13 @@ receivers:
     protocols:
       grpc:
         endpoint: 0.0.0.0:{{ tfo_collector_grpc_port }}
+{% if tfo_collector_otlp_grpc_tls_cert_file and tfo_collector_otlp_grpc_tls_key_file %}
+        # Secure :4317 — serve TLS so the secure-by-default agent (insecure:false)
+        # can verify the collector. Provision cert/key on the host first.
+        tls:
+          cert_file: {{ tfo_collector_otlp_grpc_tls_cert_file }}
+          key_file: {{ tfo_collector_otlp_grpc_tls_key_file }}
+{% endif %}
       http:
         endpoint: 0.0.0.0:{{ tfo_collector_http_port }}
 

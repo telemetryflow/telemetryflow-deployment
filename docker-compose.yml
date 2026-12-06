@@ -487,6 +487,12 @@ services:
       - "${OTEL_HEALTH_PORT:-13133}:13133"
     volumes:
       - ${VOLUMES_BASE_PATH:-./volumes}/collector/config:/etc/otelcol
+      # Optional — serve the OTLP/gRPC receiver (:4317) over TLS. Same-host compose
+      # is plaintext by default (no internet egress, unlike in-cluster k8s). To
+      # secure it: mount a cert/key here and add a receivers.otlp.protocols.grpc.tls
+      # block (cert_file/key_file) to the collector config, then point tfo-agent at
+      # https://tfo-collector:4317 with matching exporter TLS. Keys: otlp-grpc.crt/key.
+      # - ${TFO_OTLP_GRPC_CERTS_PATH:-./certs/otlp-grpc}:/etc/tfo/tls:ro
     networks:
       telemetryflow_platform_net:
         ipv4_address: ${TFO_COLLECTOR_IP:-172.151.151.30}
