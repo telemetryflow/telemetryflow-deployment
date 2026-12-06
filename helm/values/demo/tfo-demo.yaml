@@ -410,13 +410,8 @@ tfoBackend:
   # The secret keys MUST be otlp-grpc.crt / otlp-grpc.key. Provision it with
   # scripts/generate-otlp-grpc-tls.sh (self-signed, SAN = in-cluster DNS) BEFORE
   # `helm upgrade` — no key material is committed to this public repo.
-  # HTTP-only by default: left EMPTY so the chart does NOT mount a volume. A
-  # secretName pointing at a non-existent secret fails MountVolume.SetUp and
-  # blocks pod start ("secret tfo-backend-otlp-grpc-tls not found"). To turn on
-  # secure gRPC ingest: provision the secret, set secretName here, AND flip
-  # OTLP_GRPC_ENABLED=true below.
   otlpGrpcTls:
-    secretName: ""
+    secretName: tfo-backend-otlp-grpc-tls
     mountPath: /etc/tfo/tls
 
   env:
@@ -467,15 +462,15 @@ tfoBackend:
     OTEL_COLLECTOR_ENDPOINT: "http://tfo-collector.observability.svc.cluster.local:4318"
     TELEMETRYFLOW_BACKEND_OTLP_ENDPOINT: "http://tfo-backend.observability.svc.cluster.local:3100"
 
-    # ── Native OTLP/gRPC receiver (DISABLED — HTTP-only ingest) ─────────────────
-    # Demo ingests OTLP via HTTP (collector exports to :3100/v1/*), so the native
-    # gRPC receiver is OFF: the backend logs "OTLP gRPC receiver disabled
-    # (OTLP_GRPC_ENABLED=false)" and never touches the cert path below.
-    # To enable secure gRPC ingest on :4317: provision the TLS secret
-    # (scripts/generate-otlp-grpc-tls.sh), set tfoBackend.otlpGrpcTls.secretName
-    # above, and flip OTLP_GRPC_ENABLED back to "true". TLS stays REQUIRED
-    # (OTLP_GRPC_INSECURE=false) — never serves plaintext implicitly.
-    OTLP_GRPC_ENABLED: "false"
+    # ── Native OTLP/gRPC receiver (secure-by-default: TLS required) ─────────────
+    # The backend serves a native OTLP/gRPC receiver on :4317 alongside HTTP OTLP.
+    # TLS is REQUIRED (OTLP_GRPC_INSECURE=false); the server cert/key are mounted
+    # read-only at /etc/tfo/tls from the tfoBackend.otlpGrpcTls secret above —
+    # create it with scripts/generate-otlp-grpc-tls.sh BEFORE `helm upgrade`.
+    # Fail-safe: if the cert is absent the backend logs a warning and skips ONLY
+    # the gRPC receiver (HTTP OTLP ingest on :4318 and the HTTP API stay up); it
+    # never crash-loops and never serves plaintext implicitly.
+    OTLP_GRPC_ENABLED: "true"
     OTLP_GRPC_HOST: "0.0.0.0"
     OTLP_GRPC_PORT: "4317"
     OTLP_GRPC_TLS_CERT: "/etc/tfo/tls/otlp-grpc.crt"
