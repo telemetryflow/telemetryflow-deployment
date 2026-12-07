@@ -103,7 +103,9 @@ variables:
 # =============================================================================
 helm-lint:
   stage: validate
-  image: alpine/helm:3.16.3
+  image:
+    name: alpine/helm:3.16.3
+    entrypoint: [""]
   script:
     - helm lint "${HELM_CHART}" --strict
     - for ENV in demo staging production; do
@@ -180,7 +182,9 @@ security-scan:
 # =============================================================================
 helm-package:
   stage: build
-  image: alpine/helm:3.16.3
+  image:
+    name: alpine/helm:3.16.3
+    entrypoint: [""]
   needs: []
   script:
     - VERSION="${CI_COMMIT_TAG#v}"

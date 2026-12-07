@@ -1,3 +1,6 @@
+// Package v1alpha1 contains API Schema definitions for the telemetryflow v1alpha1 API group.
+// +kubebuilder:object:generate=true
+// +groupName=telemetryflow.id
 package v1alpha1
 
 import (
