@@ -379,7 +379,9 @@ receivers:
     protocols:
       grpc:
         endpoint: "0.0.0.0:4317"
-        max_recv_msg_size_mib: 4
+        # Raised from gRPC default 4 MiB — the agent batches all registered series
+        # per cycle (≈14k metrics ≈ >4 MiB), which 4 MiB rejected (ResourceExhausted).
+        max_recv_msg_size_mib: 32
       http:
         endpoint: "0.0.0.0:4318"
         transport: tcp

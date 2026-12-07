@@ -3,6 +3,9 @@ receivers:
     protocols:
       grpc:
         endpoint: 0.0.0.0:{{ tfo_collector_grpc_port }}
+        # Raised from gRPC default 4 MiB — the agent batches all registered series
+        # per cycle (≈14k metrics ≈ >4 MiB), which 4 MiB rejected (ResourceExhausted).
+        max_recv_msg_size_mib: 32
 {% if tfo_collector_otlp_grpc_tls_cert_file and tfo_collector_otlp_grpc_tls_key_file %}
         # Secure :4317 — serve TLS so the secure-by-default agent (insecure:false)
         # can verify the collector. Provision cert/key on the host first.

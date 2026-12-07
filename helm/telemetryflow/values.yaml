@@ -1099,7 +1099,12 @@ tfoCollector:
         protocols:
           grpc:
             endpoint: "0.0.0.0:4317"
-            max_recv_msg_size_mib: 4
+            # Raised from the gRPC default 4 MiB. The agent metric forwarder batches
+            # all registered series per cycle (demo ≈14k metrics / ~1265 names ≈ >4
+            # MiB after decompression), which the 4 MiB cap rejected with
+            # ResourceExhausted. 32 MiB gives headroom; stays under the backend's
+            # 16 MiB HTTP body limit per forwarded (batched) request downstream.
+            max_recv_msg_size_mib: 32
             max_concurrent_streams: 100
             read_buffer_size: 524288
             write_buffer_size: 524288
