@@ -606,23 +606,28 @@ tfoAgent:
         flush_interval: 10s
         compression: gzip
         endpoint_version: v2
+        # OTLP metric-bridge transport. THIS field — not telemetryflow.protocol —
+        # selects the metric bridge (agent internal/agent/agent.go): "grpc" dials
+        # the collector gRPC receiver on :4317 with no URL path; "http"/empty uses
+        # the HTTP bridge which POSTs a /v1|/v2 path. It MUST be grpc here: with the
+        # HTTP bridge the agent POSTs metrics over HTTP into the gRPC :4317 listener
+        # and the collector rejects them with 415 Unsupported Media Type.
+        protocol: grpc
         metrics:
           enabled: true
-          # OTLP transport is chosen by telemetryflow.protocol above (grpc = default).
-          # gRPC (DEFAULT, active): dial the collector gRPC listener on :4317 with NO
-          # URL path; all three signals share host:4317.
-          # HTTP alternative: set telemetryflow.protocol: http and change the three
-          # endpoints to the collector HTTP receiver on :4318 WITH the /v2 path:
-          #   metrics "https://tfo-collector:4318/v2/metrics"
-          #   traces  "https://tfo-collector:4318/v2/traces"
-          #   logs    "https://tfo-collector:4318/v2/logs"
+          # gRPC (active): dial the collector gRPC listener on :4317, NO URL path.
+          # Shares :4317 with traces. HTTP alt: protocol: http + :4318/v2/metrics.
           endpoint: "https://tfo-collector:4317"
         traces:
           enabled: true
+          # Legacy OTLP trace exporter — gRPC per telemetryflow.protocol, on :4317.
           endpoint: "https://tfo-collector:4317"
         logs:
           enabled: true
-          endpoint: "https://tfo-collector:4317"
+          # The agent log bridge is HTTP-ONLY (no gRPC variant exists), so logs MUST
+          # target the collector HTTP receiver on :4318 with the /v2/logs path.
+          # Pointing this at the gRPC :4317 port would fail with 415.
+          endpoint: "https://tfo-collector:4318/v2/logs"
 
     qan:
       enabled: true
@@ -849,20 +854,23 @@ tfoAgent:
         otlp:
           enabled: false
           endpoint_version: v2
+          # Metric-bridge transport — THIS field (not telemetryflow.protocol) selects
+          # the metric bridge: grpc dials the collector gRPC receiver on :4317; http/
+          # empty uses the HTTP bridge. Must be grpc here, or the HTTP bridge POSTs
+          # into the gRPC :4317 listener and the collector returns 415. (Inert while
+          # otlp.enabled is false — set correctly so enabling it just works.)
+          protocol: grpc
           metrics:
             enabled: false
-            # OTLP transport is chosen by telemetryflow.protocol above (grpc = default).
-            # gRPC (DEFAULT, active): dial :4317 with NO URL path.
-            # HTTP alternative: set telemetryflow.protocol: http and change the three
-            # endpoints to the collector HTTP receiver on :4318 WITH the /v2 path, e.g.
-            #   metrics "https://tfo-collector:4318/v2/metrics" (traces/logs likewise).
+            # gRPC on :4317, no URL path. HTTP alt: protocol: http + :4318/v2/metrics.
             endpoint: "https://tfo-collector:4317"
           traces:
             enabled: false
             endpoint: "https://tfo-collector:4317"
           logs:
             enabled: false
-            endpoint: "https://tfo-collector:4317"
+            # Log bridge is HTTP-only — HTTP receiver :4318 + /v2/logs, not gRPC :4317.
+            endpoint: "https://tfo-collector:4318/v2/logs"
 
       # QAN disabled for K8s Deployment (no DB collectors configured here)
       qan:

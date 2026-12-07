@@ -53,6 +53,9 @@ tfoAgent:
     exporter:
       otlp:
         enabled: true
+        # Metric-bridge transport — grpc dials the gRPC ingress. Must be set, or the
+        # HTTP bridge POSTs into the gRPC endpoint and the collector returns 415.
+        protocol: grpc
         metrics:
           enabled: true
           endpoint: "https://grpc.collector.telemetryflow.id"
@@ -61,7 +64,9 @@ tfoAgent:
           endpoint: "https://grpc.collector.telemetryflow.id"
         logs:
           enabled: true
-          endpoint: "https://grpc.collector.telemetryflow.id"
+          # Log bridge is HTTP-only — use the collector HTTP ingress + /v2/logs,
+          # NOT the gRPC host (requires tfoCollector.httpIngress.enabled).
+          endpoint: "https://collector.telemetryflow.id/v2/logs"
 
     agent:
       labels:                      # labels attached to metrics
@@ -143,6 +148,9 @@ tfoAgent:
       exporter:
         otlp:
           enabled: true
+          # Metric-bridge transport — grpc dials the gRPC ingress. Must be set, or
+          # the HTTP bridge POSTs into the gRPC endpoint and the collector 415s.
+          protocol: grpc
           metrics:
             enabled: true
             endpoint: "https://grpc.collector.telemetryflow.id"
@@ -151,7 +159,8 @@ tfoAgent:
             endpoint: "https://grpc.collector.telemetryflow.id"
           logs:
             enabled: true
-            endpoint: "https://grpc.collector.telemetryflow.id"
+            # Log bridge is HTTP-only — collector HTTP ingress + /v2/logs, not gRPC.
+            endpoint: "https://collector.telemetryflow.id/v2/logs"
       collectors:
         kubernetes:
           sync_interval: 60s
