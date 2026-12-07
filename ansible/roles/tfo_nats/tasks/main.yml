@@ -18,7 +18,6 @@
 - name: Pull nats image
   community.docker.docker_image_pull:
     name: "{{ tfo_nats_image }}"
-    image: "{{ tfo_nats_image }}"
   tags: [pull]
 
 - name: Start nats

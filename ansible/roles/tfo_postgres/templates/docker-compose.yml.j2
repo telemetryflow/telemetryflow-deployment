@@ -28,7 +28,7 @@ services:
       retries: 5
     labels:
       - "com.telemetryflow.service=postgres"
-      - "com.telemetryflow.environment={{ environment }}"
+      - "com.telemetryflow.environment={{ tfo_environment }}"
 
 networks:
   {{ tfo_platform_network_name }}:

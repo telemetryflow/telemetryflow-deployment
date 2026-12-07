@@ -20,7 +20,7 @@ services:
         max-file: "{{ tfo_portainer_log_max_file }}"
     labels:
       - "com.telemetryflow.service=portainer"
-      - "com.telemetryflow.environment={{ environment }}"
+      - "com.telemetryflow.environment={{ tfo_environment }}"
 
 networks:
   {{ tfo_platform_network_name }}:

@@ -42,7 +42,6 @@
 - name: Pull collector image
   community.docker.docker_image_pull:
     name: "{{ tfo_collector_image }}"
-    image: "{{ tfo_collector_image }}"
   tags: [pull]
 
 - name: Start collector

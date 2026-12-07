@@ -19,7 +19,6 @@
 - name: Pull clickhouse image
   community.docker.docker_image_pull:
     name: "{{ tfo_clickhouse_image }}"
-    image: "{{ tfo_clickhouse_image }}"
   tags: [pull]
 
 - name: Start clickhouse

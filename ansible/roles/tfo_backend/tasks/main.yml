@@ -26,7 +26,6 @@
 - name: Pull backend image
   community.docker.docker_image_pull:
     name: "{{ tfo_backend_image }}"
-    image: "{{ tfo_backend_image }}"
   tags: [pull]
 
 - name: Start backend

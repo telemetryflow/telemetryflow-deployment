@@ -12,8 +12,9 @@ tfo_backend_version: "latest"
 tfo_agent_version: "1.3.8"
 tfo_viz_version: "latest"
 
-# Consumed by templates via {{ environment }} (labels, env files, collector resource attrs).
-environment: "{{ deployment_environment }}"  # noqa: var-naming[no-reserved] - intentional, maps deployment_environment
+# Consumed by templates via {{ tfo_environment }} (labels, env files, collector resource attrs).
+# NOTE: do not name this `environment` — that is a reserved Ansible keyword and fails schema[vars].
+tfo_environment: "{{ deployment_environment }}"
 
 tfo_collector_host: "10.0.1.10"
 tfo_collector_grpc_port: 4317

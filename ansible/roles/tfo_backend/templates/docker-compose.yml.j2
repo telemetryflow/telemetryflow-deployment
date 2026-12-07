@@ -31,7 +31,7 @@ services:
       retries: {{ tfo_backend_healthcheck_retries }}
     labels:
       - "com.telemetryflow.service=backend"
-      - "com.telemetryflow.environment={{ environment }}"
+      - "com.telemetryflow.environment={{ tfo_environment }}"
 
 networks:
   {{ tfo_platform_network_name }}:

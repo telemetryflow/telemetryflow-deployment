@@ -26,7 +26,6 @@
 - name: Pull postgres image
   community.docker.docker_image_pull:
     name: "{{ tfo_postgres_image }}"
-    image: "{{ tfo_postgres_image }}"
   tags: [pull]
 
 - name: Start postgres

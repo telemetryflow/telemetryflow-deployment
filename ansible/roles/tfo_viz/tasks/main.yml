@@ -25,7 +25,6 @@
 - name: Pull viz image
   community.docker.docker_image_pull:
     name: "{{ tfo_viz_image }}"
-    image: "{{ tfo_viz_image }}"
   tags: [pull]
 
 - name: Start viz

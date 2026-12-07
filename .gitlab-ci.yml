@@ -157,8 +157,10 @@ ansible-lint:
   stage: validate
   image: registry.gitlab.com/pipeline-components/ansible-lint:latest
   script:
-    - ansible-lint ansible/
-    - ansible-lint ansible-k8s/
+    # Run inside each tree so ansible-lint discovers that tree's .ansible-lint
+    # (skip_list/exclude_paths); running from the repo root ignored them.
+    - (cd ansible && ansible-lint .)
+    - (cd ansible-k8s && ansible-lint .)
   rules:
     - if: '$CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
     - changes:
@@ -188,7 +190,11 @@ helm-package:
   needs: []
   script:
     - VERSION="${CI_COMMIT_TAG#v}"
-    - helm package "${HELM_CHART}" --app-version "${VERSION}" --version "${VERSION}" --destination ./dist
+    # Chart --version must be strict SemVer2, and a numeric pre-release like 049
+    # (leading zero) is invalid. Carry the trailing pipeline counter as build
+    # metadata instead (2.6.0-049 -> 2.6.0+049); --app-version keeps the raw tag.
+    - CHART_VERSION="$(printf '%s' "${VERSION}" | sed -E 's/-([0-9]+)$/+\1/')"
+    - helm package "${HELM_CHART}" --app-version "${VERSION}" --version "${CHART_VERSION}" --destination ./dist
     - helm push ./dist/telemetryflow-*.tgz "oci://${CI_REGISTRY_IMAGE}/charts"
   artifacts:
     paths:
@@ -204,6 +210,11 @@ operator-build:
   needs: []
   before_script:
     - echo "${CI_REGISTRY_PASSWORD}" | docker login -u "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
+    # Multi-platform build needs a docker-container builder + QEMU emulators;
+    # the default "docker" driver cannot build linux/amd64,linux/arm64.
+    - docker run --privileged --rm tonistiigi/binfmt --install all
+    - docker buildx create --use --name tfo-builder --driver docker-container
+    - docker buildx inspect --bootstrap
   script:
     - |
       docker buildx build \
