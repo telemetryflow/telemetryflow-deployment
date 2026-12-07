@@ -163,7 +163,10 @@ tfoAgent:
             endpoint: "https://collector.telemetryflow.id/v2/logs"
       collectors:
         kubernetes:
-          sync_interval: 60s
+          # State-sync cadence + per-request deadline (TFO secure-ingestion standard).
+          # 50s default times out on large clusters; keep sync_timeout < sync_interval.
+          sync_interval: 120s
+          sync_timeout: 90s
           metrics_api: true
           exclude_namespaces: []
           apiserver_metrics: true

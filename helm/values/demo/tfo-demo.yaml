@@ -169,7 +169,11 @@ tfoAgent:
         endpoint: "http://tfo-backend.observability.svc.cluster.local:3100"
       collectors:
         kubernetes:
-          sync_interval: 60s # slower sync cadence on staging
+          # State-sync cadence + per-request deadline (TFO secure-ingestion standard).
+          # The 50s default timed out on this demo cluster (≈675 events + per-pod log
+          # bundles). Keep sync_timeout < sync_interval so a slow sync never overlaps.
+          sync_interval: 120s
+          sync_timeout: 90s
           metrics_api: true # requires metrics-server; set false if not installed
           exclude_namespaces: []
             # - kube-system

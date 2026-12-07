@@ -474,7 +474,14 @@ tfoAgent:
         # PV I/O stats — from Kubelet volume stats API
         pv_io_stats: true
         sync_to_backend: true
-        sync_interval: 60s
+        # State-sync cadence + per-request deadline. Raised from interval 60s /
+        # timeout 50s (default): large clusters (e.g. demo ≈675 events + per-pod
+        # log bundles) take longer than 50s to POST and hit "context deadline
+        # exceeded". Keep sync_timeout < sync_interval so a slow sync never overlaps
+        # the next tick. If timeouts persist, trim the payload (pod_logs_tail_lines,
+        # events) rather than raising these further.
+        sync_interval: 120s
+        sync_timeout: 90s
         cluster_name: ""
         cluster_provider: ""
         cluster_id: "${TELEMETRYFLOW_K8S_CLUSTER_ID}"
