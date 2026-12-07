@@ -1518,6 +1518,16 @@ tfoBackend:
     secretName: ""
     mountPath: /etc/tfo/tls
 
+  # -- Collector CA trust for the backend's OTel self-telemetry exporter.
+  # When the in-cluster collector :4318 HTTP receiver serves TLS with a self-signed
+  # cert, the backend's OTLP/HTTP exporter (Node OTel SDK, no skip-verify flag) must
+  # TRUST that cert. Mount the collector's cert here and point NODE_EXTRA_CA_CERTS at
+  # <mountPath>/otlp-grpc.crt in tfoBackend.env. Empty (default) = no extra CA
+  # (plaintext collector :4318, unchanged for existing deployments).
+  collectorCaTls:
+    secretName: ""
+    mountPath: /etc/tfo/collector-ca
+
   ingress:
     enabled: false
     className: "nginx"

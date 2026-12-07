@@ -232,18 +232,34 @@ spec:
           {{- end }}
           resources:
             {{- toYaml .Values.tfoBackend.resources | nindent 12 }}
-          {{- if .Values.tfoBackend.otlpGrpcTls.secretName }}
-          # Native OTLP/gRPC receiver TLS cert/key (read-only)
+          {{- if or .Values.tfoBackend.otlpGrpcTls.secretName .Values.tfoBackend.collectorCaTls.secretName }}
           volumeMounts:
+            {{- if .Values.tfoBackend.otlpGrpcTls.secretName }}
+            # Native OTLP/gRPC receiver TLS cert/key (read-only)
             - name: otlp-grpc-tls
               mountPath: {{ .Values.tfoBackend.otlpGrpcTls.mountPath }}
               readOnly: true
+            {{- end }}
+            {{- if .Values.tfoBackend.collectorCaTls.secretName }}
+            # Collector CA cert so the OTel self-telemetry exporter trusts the
+            # TLS collector :4318 (used via NODE_EXTRA_CA_CERTS) (read-only)
+            - name: collector-ca-tls
+              mountPath: {{ .Values.tfoBackend.collectorCaTls.mountPath }}
+              readOnly: true
+            {{- end }}
           {{- end }}
-      {{- if .Values.tfoBackend.otlpGrpcTls.secretName }}
+      {{- if or .Values.tfoBackend.otlpGrpcTls.secretName .Values.tfoBackend.collectorCaTls.secretName }}
       volumes:
+        {{- if .Values.tfoBackend.otlpGrpcTls.secretName }}
         - name: otlp-grpc-tls
           secret:
             secretName: {{ .Values.tfoBackend.otlpGrpcTls.secretName }}
+        {{- end }}
+        {{- if .Values.tfoBackend.collectorCaTls.secretName }}
+        - name: collector-ca-tls
+          secret:
+            secretName: {{ .Values.tfoBackend.collectorCaTls.secretName }}
+        {{- end }}
       {{- end }}
       {{- with .Values.tfoBackend.nodeSelector }}
       nodeSelector:

@@ -236,6 +236,13 @@ tfoCollector:
             tls:
               cert_file: /etc/tfo/tls/otlp-grpc.crt
               key_file: /etc/tfo/tls/otlp-grpc.key
+          http:
+            # Serve TLS on :4318 too — the agent log bridge is HTTP-only and the
+            # agent forces TLS on every signal, so logs post over HTTPS; backend
+            # self-telemetry + nginx /v2/ use https too. Same self-signed cert.
+            tls:
+              cert_file: /etc/tfo/tls/otlp-grpc.crt
+              key_file: /etc/tfo/tls/otlp-grpc.key
       prometheus/infra:
         config:
           scrape_configs:
@@ -446,6 +453,12 @@ tfoBackend:
             pathType: Prefix
     tls: []
 
+  # Trust the collector's self-signed cert so the backend's OTel/HTTP self-telemetry
+  # exporter can post to the now-TLS collector :4318 (via NODE_EXTRA_CA_CERTS below).
+  collectorCaTls:
+    secretName: tfo-collector-grpc-tls
+    mountPath: /etc/tfo/collector-ca
+
   env:
     # ── Application ───────────────────────────────────────────────────────────
     APP_NAME: "TelemetryFlow"
@@ -488,8 +501,13 @@ tfoBackend:
     SERVICE_TEAM: "platform"
     OTEL_ENABLED: "true"           # disabled — self-telemetry loop amplifies intra-cluster traffic in staging
     OTEL_LOGS_ENABLED: "true"      # disabled — log export doubles traffic when OTEL_ENABLED=true
-    OTEL_EXPORTER_OTLP_ENDPOINT: "http://tfo-collector.observability.svc.cluster.local:4318"
-    OTEL_COLLECTOR_ENDPOINT: "http://tfo-collector.observability.svc.cluster.local:4318"
+    # Collector :4318 serves TLS (self-signed) in this env — export over https and
+    # trust the cert via NODE_EXTRA_CA_CERTS (Node OTel exporter has no skip-verify).
+    # Health probe stays on plaintext :13133 via the explicit URL.
+    OTEL_EXPORTER_OTLP_ENDPOINT: "https://tfo-collector.observability.svc.cluster.local:4318"
+    OTEL_COLLECTOR_ENDPOINT: "https://tfo-collector.observability.svc.cluster.local:4318"
+    OTEL_COLLECTOR_HEALTH_URL: "http://tfo-collector.observability.svc.cluster.local:13133"
+    NODE_EXTRA_CA_CERTS: "/etc/tfo/collector-ca/otlp-grpc.crt"
     TELEMETRYFLOW_BACKEND_OTLP_ENDPOINT: "http://tfo-backend.observability.svc.cluster.local:3100"
 
     # ── Database ───────────────────────────────────────────────────────────────────
@@ -854,7 +872,9 @@ tfoViz:
         }
 
         location /v2/ {
-          proxy_pass http://tfo-collector.observability.svc.cluster.local:4318/v2/;
+          # Collector :4318 serves TLS in this env — proxy over https, self-signed.
+          proxy_pass https://tfo-collector.observability.svc.cluster.local:4318/v2/;
+          proxy_ssl_verify off;
           proxy_http_version 1.1;
           proxy_set_header Host $host;
           proxy_set_header X-Real-IP $remote_addr;
