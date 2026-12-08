@@ -6,7 +6,7 @@ description: >-
   via k8sattributes, and exports metrics/traces/logs to the TFO backend.
   Deploy on the platform cluster or as a standalone per-site collector tier.
 type: application
-version: "1.0.0"
+version: "1.4.0"
 appVersion: "1.4.0"
 home: https://github.com/telemetryflow
 icon: https://telemetryflow.io/logo.png

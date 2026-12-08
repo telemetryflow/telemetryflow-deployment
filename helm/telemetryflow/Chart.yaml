@@ -5,7 +5,7 @@ description: >-
   logs, and traces. 100% OTLP compliant with multi-tenancy, RBAC, and
   high-performance ClickHouse analytics.
 type: application
-version: "2.1.2"
+version: "2.6.0"
 appVersion: "2.6.0"
 home: https://github.com/telemetryflow
 icon: https://telemetryflow.io/logo.png

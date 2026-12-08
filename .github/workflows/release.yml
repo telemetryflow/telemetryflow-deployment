@@ -48,21 +48,13 @@ jobs:
 
       - name: Package Helm charts
         run: |
-          VERSION="${GITHUB_REF#refs/tags/v}"
-          # Chart --version must be strict SemVer2; a numeric pre-release like 049
-          # (leading zero) is invalid. Carry the trailing pipeline counter as build
-          # metadata instead (2.6.0-049 -> 2.6.0+049); --app-version keeps the raw tag.
-          CHART_VERSION="$(printf '%s' "$VERSION" | sed -E 's/-([0-9]+)$/+\1/')"
+          # Chart version AND appVersion come from each chart's Chart.yaml, the
+          # single source of truth (version == appVersion == app release:
+          # umbrella 2.6.0, tfo-agent 1.3.8, tfo-collector 1.4.0). No tag-derived
+          # override, so all three charts follow one consistent convention. Bump
+          # the Chart.yaml version when cutting a new chart (see version-propagation).
           mkdir -p dist
-          # Umbrella chart tracks the platform release tag (app-version + chart version).
-          helm package "$HELM_CHART" \
-            --app-version "$VERSION" \
-            --version "$CHART_VERSION" \
-            --destination ./dist
-          # Standalone charts version independently from their own Chart.yaml so a
-          # consumer who needs only the agent or only the collector can pull a
-          # self-contained chart. Lint first so a broken chart fails the publish.
-          for c in helm/tfo-agent helm/tfo-collector; do
+          for c in "$HELM_CHART" helm/tfo-agent helm/tfo-collector; do
             helm lint "$c" --strict
             helm package "$c" --destination ./dist
           done

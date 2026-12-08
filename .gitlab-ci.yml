@@ -193,17 +193,11 @@ helm-package:
     entrypoint: [""]
   needs: []
   script:
-    - VERSION="${CI_COMMIT_TAG#v}"
-    # Chart --version must be strict SemVer2, and a numeric pre-release like 049
-    # (leading zero) is invalid. Carry the trailing pipeline counter as build
-    # metadata instead (2.6.0-049 -> 2.6.0+049); --app-version keeps the raw tag.
-    - CHART_VERSION="$(printf '%s' "${VERSION}" | sed -E 's/-([0-9]+)$/+\1/')"
     - mkdir -p dist
-    # Umbrella chart tracks the platform release tag; the standalone charts keep
-    # their own independent Chart.yaml versions (self-contained agent-only /
-    # collector-only installs). Lint first so a broken chart fails the publish.
-    - helm package "${HELM_CHART}" --app-version "${VERSION}" --version "${CHART_VERSION}" --destination ./dist
-    - for c in helm/tfo-agent helm/tfo-collector; do helm lint "$c" --strict; helm package "$c" --destination ./dist; done
+    # Chart version AND appVersion come from each chart's Chart.yaml (single source
+    # of truth: version == appVersion == app release — umbrella 2.6.0, tfo-agent
+    # 1.3.8, tfo-collector 1.4.0). One consistent convention, no tag-derived override.
+    - for c in "${HELM_CHART}" helm/tfo-agent helm/tfo-collector; do helm lint "$c" --strict; helm package "$c" --destination ./dist; done
     # 1) GitLab's own OCI registry (internal). Needs an authenticated session;
     #    without a login helm requests an anonymous token and the push 403s.
     - helm registry login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
