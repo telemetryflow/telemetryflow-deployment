@@ -8,10 +8,10 @@ metadata:
     app.kubernetes.io/name: telemetryflow
     app.kubernetes.io/instance: telemetryflow-sample
 spec:
-  version: "1.4.2"
+  version: "2.6.0"
 
   backend:
-    image: "telemetryflow/tfo-backend:1.4.2"
+    image: "telemetryflow/telemetryflow-platform:2.6.0"
     replicas: 3
     resources:
       requests:
@@ -42,7 +42,7 @@ spec:
           whenUnsatisfiable: DoNotSchedule
           labelSelector:
             matchLabels:
-              app.kubernetes.io/component: tfo-backend
+              app.kubernetes.io/component: backend
     service:
       type: ClusterIP
       annotations:
@@ -71,7 +71,7 @@ spec:
         eks.amazonaws.com/role-arn: "<CHANGE_ME>"
 
   frontend:
-    image: "telemetryflow/tfo-viz:1.4.2"
+    image: "telemetryflow/telemetryflow-viz:2.6.0"
     replicas: 2
     resources:
       requests:
@@ -93,7 +93,7 @@ spec:
           whenUnsatisfiable: DoNotSchedule
           labelSelector:
             matchLabels:
-              app.kubernetes.io/component: tfo-viz
+              app.kubernetes.io/component: frontend
     ingress:
       enabled: true
       className: nginx
@@ -142,7 +142,7 @@ spec:
           whenUnsatisfiable: DoNotSchedule
           labelSelector:
             matchLabels:
-              app.kubernetes.io/component: tfo-collector
+              app.kubernetes.io/component: collector
     service:
       type: ClusterIP
       annotations:
@@ -204,7 +204,7 @@ spec:
           memory: 256Mi
 
   postgresql:
-    image: "postgres:16-alpine"
+    image: "postgres:18-alpine"
     replicas: 1
     resources:
       requests:
@@ -234,7 +234,7 @@ spec:
         value: 1GB
 
   clickhouse:
-    image: "clickhouse/clickhouse-server:24-alpine"
+    image: "clickhouse/clickhouse-server:26.7"
     replicas: 1
     resources:
       requests:
@@ -252,8 +252,8 @@ spec:
         kubernetes.io/os: linux
         eks.amazonaws.com/nodegroup: telemetryflow-db-production
 
-  redis:
-    image: "redis:7-alpine"
+  valkey:
+    image: "valkey/valkey:9-alpine"
     resources:
       requests:
         cpu: 250m
@@ -269,7 +269,7 @@ spec:
     evictionPolicy: "allkeys-lru"
 
   bullmqRedis:
-    image: "redis:7-alpine"
+    image: "valkey/valkey:9-alpine"
     resources:
       requests:
         cpu: 500m
@@ -285,7 +285,7 @@ spec:
     evictionPolicy: "noeviction"
 
   nats:
-    image: "nats:2.10-alpine"
+    image: "nats:2-alpine"
     resources:
       requests:
         cpu: 500m
