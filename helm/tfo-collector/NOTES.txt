@@ -1,0 +1,14 @@
+TelemetryFlow Collector deployed.
+
+Release    : {{ .Release.Name }}
+Namespace  : {{ include "telemetryflow.namespace" . }}
+Cluster    : {{ .Values.global.clusterName }}
+
+Workload:
+  StatefulSet  {{ .Values.tfoCollector.name }}  — OTLP gateway
+    gRPC :{{ .Values.tfoCollector.ports.otlpGrpc }}   HTTP :{{ .Values.tfoCollector.ports.otlpHttp }}
+
+Verify:
+  kubectl -n {{ include "telemetryflow.namespace" . }} get statefulset {{ .Values.tfoCollector.name }}
+  kubectl -n {{ include "telemetryflow.namespace" . }} get svc {{ .Values.tfoCollector.name }}
+  kubectl -n {{ include "telemetryflow.namespace" . }} logs sts/{{ .Values.tfoCollector.name }} --tail=50
