@@ -65,8 +65,16 @@ tfu_configure_env() {
     demo)
       env_dir="demo";       overlay_name="tfo-demo.yaml";       TIMEOUT="15m"
       ;;
+    eks-staging)
+      env_dir="eks-staging";    overlay_name="tfo-eks-staging.yaml";    TIMEOUT="15m"
+      ;;
+    eks-production|eks-prod)
+      ENVIRONMENT="eks-production"
+      env_dir="eks-production"; overlay_name="tfo-eks-production.yaml"; TIMEOUT="20m"
+      REQUIRE_PROD_CONTEXT=1
+      ;;
     *)
-      tfu_error "Unknown environment '${ENVIRONMENT}' (expected: staging | production | demo)"
+      tfu_error "Unknown environment '${ENVIRONMENT}' (expected: staging | production | demo | eks-staging | eks-production)"
       ;;
   esac
 
