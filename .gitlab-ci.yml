@@ -62,6 +62,10 @@ variables:
   NAMESPACE: "observability"
   HELM_CHART: "helm/telemetryflow"
   AWS_REGION: "ap-southeast-1"
+  # Docker Hub login for image builds (avoids anonymous pull rate limits on base
+  # and buildx/binfmt images). Username is not secret; the token is the masked +
+  # protected CI/CD variable DOCKERHUB_TOKEN (Settings > CI/CD > Variables).
+  DOCKERHUB_USERNAME: "telemetryflowid"
   DEPLOY_MODE: "fresh"                      # fresh | update | reset
   ENSURE_CLICKHOUSE_S3_IAM: "false"         # S3 IAM managed outside CI
   KUBECONFIG: "/root/.kube/config"
@@ -212,6 +216,10 @@ operator-build:
     - docker:24-dind
   needs: []
   before_script:
+    # Authenticate to Docker Hub (when the token is configured) so base-image and
+    # buildx/binfmt pulls avoid anonymous rate limits. The token lives only in the
+    # masked CI/CD variable DOCKERHUB_TOKEN, never in the repo.
+    - if [ -n "$DOCKERHUB_TOKEN" ]; then echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin; fi
     - echo "${CI_REGISTRY_PASSWORD}" | docker login -u "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
     # Multi-platform build needs a docker-container builder + QEMU emulators;
     # the default "docker" driver cannot build linux/amd64,linux/arm64.
