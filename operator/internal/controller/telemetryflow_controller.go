@@ -2,6 +2,9 @@ package controller
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -27,6 +30,9 @@ import (
 const (
 	telemetryFlowFinalizer = "telemetryflow.id/finalizer"
 	requeueAfter           = 5 * time.Second
+	// specHashAnnotation stores a hash of the last-applied desired spec so
+	// create-or-update is idempotent (see hashObject).
+	specHashAnnotation = "telemetryflow.id/spec-hash"
 )
 
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles;clusterrolebindings;roles;rolebindings;serviceaccounts,verbs=get;list;watch;create;update;patch;delete
@@ -143,6 +149,20 @@ func (r *TelemetryFlowReconciler) handleDeletion(ctx context.Context, tf *teleme
 	tf.Status.Phase = "Terminating"
 	tf.Status.Message = "Cleaning up resources"
 	_ = r.Status().Update(ctx, tf)
+
+	// Namespaced resources are garbage-collected via owner references. Cluster-scoped
+	// RBAC (ClusterRole/ClusterRoleBinding) carries no owner reference (see
+	// reconcileRaw), so it must be deleted explicitly before the finalizer is removed.
+	selector := client.MatchingLabels{
+		"app.kubernetes.io/instance":   tf.Name,
+		"app.kubernetes.io/managed-by": "telemetryflow-operator",
+	}
+	for _, obj := range []client.Object{&rbacv1.ClusterRole{}, &rbacv1.ClusterRoleBinding{}} {
+		if err := r.DeleteAllOf(ctx, obj, selector); err != nil && !errors.IsNotFound(err) {
+			logger.Error(err, "Failed to clean up cluster-scoped RBAC")
+			return ctrl.Result{}, err
+		}
+	}
 
 	controllerutil.RemoveFinalizer(tf, telemetryFlowFinalizer)
 	if err := r.Update(ctx, tf); err != nil {
@@ -766,21 +786,61 @@ func (r *TelemetryFlowReconciler) reconcileSecrets(ctx context.Context, tf *tele
 // Reconcile helpers (create-or-update for all resource types)
 // =============================================================================
 
+// hashObject returns a stable hex SHA-256 of the desired object. It is stored on
+// the applied resource as an annotation so create-or-update is idempotent: without
+// it every reconcile issued an unconditional Update, which bumped the resource
+// version, re-fired the Owns() watch and hot-looped — flooding logs and, in a real
+// cluster, rolling pods forever. The hash is computed before the hash annotation is
+// added, so it never depends on itself.
+func hashObject(obj client.Object) (string, error) {
+	data, err := json.Marshal(obj)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal object for hashing: %w", err)
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// setSpecHash records the desired-spec hash on the object's annotations.
+func setSpecHash(obj client.Object, hash string) {
+	ann := obj.GetAnnotations()
+	if ann == nil {
+		ann = map[string]string{}
+	}
+	ann[specHashAnnotation] = hash
+	obj.SetAnnotations(ann)
+}
+
 func (r *TelemetryFlowReconciler) reconcileRaw(ctx context.Context, desired client.Object, owner *telemetryflowv1alpha1.TelemetryFlow) error {
 	logger := log.FromContext(ctx)
-	if err := controllerutil.SetControllerReference(owner, desired, r.Scheme); err != nil {
+	// Cluster-scoped resources (empty namespace, e.g. ClusterRole/ClusterRoleBinding)
+	// cannot carry an owner reference to the namespaced TelemetryFlow CR — the API
+	// server rejects it ("cluster-scoped resource must not have a namespace-scoped
+	// owner"), which previously failed the collector-rbac/agent-rbac steps and
+	// aborted every reconcile before the Deployments were created. Such resources
+	// are garbage-collected by the finalizer (handleDeletion) instead.
+	if desired.GetNamespace() != "" {
+		if err := controllerutil.SetControllerReference(owner, desired, r.Scheme); err != nil {
+			return err
+		}
+	}
+	hash, err := hashObject(desired)
+	if err != nil {
 		return err
 	}
+	setSpecHash(desired, hash)
 
 	key := types.NamespacedName{Name: desired.GetName(), Namespace: desired.GetNamespace()}
 	existing := desired.DeepCopyObject().(client.Object)
-	err := r.Get(ctx, key, existing)
-	if err != nil && errors.IsNotFound(err) {
-		logger.Info("Creating resource", "kind", desired.GetObjectKind().GroupVersionKind().Kind, "name", desired.GetName())
-		return r.Create(ctx, desired)
-	}
-	if err != nil {
+	if err := r.Get(ctx, key, existing); err != nil {
+		if errors.IsNotFound(err) {
+			logger.Info("Creating resource", "kind", desired.GetObjectKind().GroupVersionKind().Kind, "name", desired.GetName())
+			return r.Create(ctx, desired)
+		}
 		return err
+	}
+	if existing.GetAnnotations()[specHashAnnotation] == hash {
+		return nil
 	}
 
 	existing.SetAnnotations(desired.GetAnnotations())
@@ -795,8 +855,14 @@ func (r *TelemetryFlowReconciler) reconcileStatefulSet(ctx context.Context, desi
 		return err
 	}
 
+	hash, err := hashObject(desired)
+	if err != nil {
+		return err
+	}
+	setSpecHash(desired, hash)
+
 	existing := &appsv1.StatefulSet{}
-	err := r.Get(ctx, types.NamespacedName{Name: desired.Name, Namespace: desired.Namespace}, existing)
+	err = r.Get(ctx, types.NamespacedName{Name: desired.Name, Namespace: desired.Namespace}, existing)
 	if err != nil && errors.IsNotFound(err) {
 		logger.Info("Creating StatefulSet", "name", desired.Name)
 		return r.Create(ctx, desired)
@@ -804,9 +870,13 @@ func (r *TelemetryFlowReconciler) reconcileStatefulSet(ctx context.Context, desi
 	if err != nil {
 		return err
 	}
+	if existing.Annotations[specHashAnnotation] == hash {
+		return nil
+	}
 
 	existing.Spec.Replicas = desired.Spec.Replicas
 	existing.Spec.Template = desired.Spec.Template
+	setSpecHash(existing, hash)
 	logger.Info("Updating StatefulSet", "name", desired.Name)
 	return r.Update(ctx, existing)
 }
@@ -817,8 +887,14 @@ func (r *TelemetryFlowReconciler) reconcileDeployment(ctx context.Context, desir
 		return err
 	}
 
+	hash, err := hashObject(desired)
+	if err != nil {
+		return err
+	}
+	setSpecHash(desired, hash)
+
 	existing := &appsv1.Deployment{}
-	err := r.Get(ctx, types.NamespacedName{Name: desired.Name, Namespace: desired.Namespace}, existing)
+	err = r.Get(ctx, types.NamespacedName{Name: desired.Name, Namespace: desired.Namespace}, existing)
 	if err != nil && errors.IsNotFound(err) {
 		logger.Info("Creating Deployment", "name", desired.Name)
 		return r.Create(ctx, desired)
@@ -826,9 +902,13 @@ func (r *TelemetryFlowReconciler) reconcileDeployment(ctx context.Context, desir
 	if err != nil {
 		return err
 	}
+	if existing.Annotations[specHashAnnotation] == hash {
+		return nil
+	}
 
 	existing.Spec.Replicas = desired.Spec.Replicas
 	existing.Spec.Template = desired.Spec.Template
+	setSpecHash(existing, hash)
 	logger.Info("Updating Deployment", "name", desired.Name)
 	return r.Update(ctx, existing)
 }
@@ -839,8 +919,14 @@ func (r *TelemetryFlowReconciler) reconcileDaemonSet(ctx context.Context, desire
 		return err
 	}
 
+	hash, err := hashObject(desired)
+	if err != nil {
+		return err
+	}
+	setSpecHash(desired, hash)
+
 	existing := &appsv1.DaemonSet{}
-	err := r.Get(ctx, types.NamespacedName{Name: desired.Name, Namespace: desired.Namespace}, existing)
+	err = r.Get(ctx, types.NamespacedName{Name: desired.Name, Namespace: desired.Namespace}, existing)
 	if err != nil && errors.IsNotFound(err) {
 		logger.Info("Creating DaemonSet", "name", desired.Name)
 		return r.Create(ctx, desired)
@@ -848,8 +934,12 @@ func (r *TelemetryFlowReconciler) reconcileDaemonSet(ctx context.Context, desire
 	if err != nil {
 		return err
 	}
+	if existing.Annotations[specHashAnnotation] == hash {
+		return nil
+	}
 
 	existing.Spec.Template = desired.Spec.Template
+	setSpecHash(existing, hash)
 	logger.Info("Updating DaemonSet", "name", desired.Name)
 	return r.Update(ctx, existing)
 }
@@ -860,8 +950,14 @@ func (r *TelemetryFlowReconciler) reconcileService(ctx context.Context, desired 
 		return err
 	}
 
+	hash, err := hashObject(desired)
+	if err != nil {
+		return err
+	}
+	setSpecHash(desired, hash)
+
 	existing := &corev1.Service{}
-	err := r.Get(ctx, types.NamespacedName{Name: desired.Name, Namespace: desired.Namespace}, existing)
+	err = r.Get(ctx, types.NamespacedName{Name: desired.Name, Namespace: desired.Namespace}, existing)
 	if err != nil && errors.IsNotFound(err) {
 		logger.Info("Creating Service", "name", desired.Name)
 		return r.Create(ctx, desired)
@@ -869,9 +965,13 @@ func (r *TelemetryFlowReconciler) reconcileService(ctx context.Context, desired 
 	if err != nil {
 		return err
 	}
+	if existing.Annotations[specHashAnnotation] == hash {
+		return nil
+	}
 
 	existing.Spec.Ports = desired.Spec.Ports
 	existing.Spec.Selector = desired.Spec.Selector
+	setSpecHash(existing, hash)
 	logger.Info("Updating Service", "name", desired.Name)
 	return r.Update(ctx, existing)
 }
@@ -882,8 +982,14 @@ func (r *TelemetryFlowReconciler) reconcileConfigMap(ctx context.Context, desire
 		return err
 	}
 
+	hash, err := hashObject(desired)
+	if err != nil {
+		return err
+	}
+	setSpecHash(desired, hash)
+
 	existing := &corev1.ConfigMap{}
-	err := r.Get(ctx, types.NamespacedName{Name: desired.Name, Namespace: desired.Namespace}, existing)
+	err = r.Get(ctx, types.NamespacedName{Name: desired.Name, Namespace: desired.Namespace}, existing)
 	if err != nil && errors.IsNotFound(err) {
 		logger.Info("Creating ConfigMap", "name", desired.Name)
 		return r.Create(ctx, desired)
@@ -891,8 +997,12 @@ func (r *TelemetryFlowReconciler) reconcileConfigMap(ctx context.Context, desire
 	if err != nil {
 		return err
 	}
+	if existing.Annotations[specHashAnnotation] == hash {
+		return nil
+	}
 
 	existing.Data = desired.Data
+	setSpecHash(existing, hash)
 	logger.Info("Updating ConfigMap", "name", desired.Name)
 	return r.Update(ctx, existing)
 }
@@ -903,8 +1013,14 @@ func (r *TelemetryFlowReconciler) reconcileSecret(ctx context.Context, desired *
 		return err
 	}
 
+	hash, err := hashObject(desired)
+	if err != nil {
+		return err
+	}
+	setSpecHash(desired, hash)
+
 	existing := &corev1.Secret{}
-	err := r.Get(ctx, types.NamespacedName{Name: desired.Name, Namespace: desired.Namespace}, existing)
+	err = r.Get(ctx, types.NamespacedName{Name: desired.Name, Namespace: desired.Namespace}, existing)
 	if err != nil && errors.IsNotFound(err) {
 		logger.Info("Creating Secret", "name", desired.Name)
 		return r.Create(ctx, desired)
@@ -912,8 +1028,12 @@ func (r *TelemetryFlowReconciler) reconcileSecret(ctx context.Context, desired *
 	if err != nil {
 		return err
 	}
+	if existing.Annotations[specHashAnnotation] == hash {
+		return nil
+	}
 
 	existing.StringData = desired.StringData
+	setSpecHash(existing, hash)
 	logger.Info("Updating Secret", "name", desired.Name)
 	return r.Update(ctx, existing)
 }
@@ -1405,14 +1525,23 @@ func (r *TelemetryFlowReconciler) reconcileComponentIngress(ctx context.Context,
 		return err
 	}
 
+	hash, err := hashObject(ingress)
+	if err != nil {
+		return err
+	}
+	setSpecHash(ingress, hash)
+
 	existing := &networkingv1.Ingress{}
-	err := r.Get(ctx, types.NamespacedName{Name: ingress.Name, Namespace: ingress.Namespace}, existing)
+	err = r.Get(ctx, types.NamespacedName{Name: ingress.Name, Namespace: ingress.Namespace}, existing)
 	if err != nil && errors.IsNotFound(err) {
 		logger.Info("Creating Ingress", "name", ingress.Name)
 		return r.Create(ctx, ingress)
 	}
 	if err != nil {
 		return err
+	}
+	if existing.Annotations[specHashAnnotation] == hash {
+		return nil
 	}
 
 	existing.Spec.Rules = ingress.Spec.Rules
@@ -1496,8 +1625,14 @@ func (r *TelemetryFlowReconciler) reconcileBackendHPA(ctx context.Context, tf *t
 		return err
 	}
 
+	hash, err := hashObject(hpa)
+	if err != nil {
+		return err
+	}
+	setSpecHash(hpa, hash)
+
 	existing := &autoscalingv2.HorizontalPodAutoscaler{}
-	err := r.Get(ctx, types.NamespacedName{Name: hpa.Name, Namespace: hpa.Namespace}, existing)
+	err = r.Get(ctx, types.NamespacedName{Name: hpa.Name, Namespace: hpa.Namespace}, existing)
 	if err != nil && errors.IsNotFound(err) {
 		logger.Info("Creating HorizontalPodAutoscaler", "name", hpa.Name)
 		return r.Create(ctx, hpa)
@@ -1505,8 +1640,12 @@ func (r *TelemetryFlowReconciler) reconcileBackendHPA(ctx context.Context, tf *t
 	if err != nil {
 		return err
 	}
+	if existing.Annotations[specHashAnnotation] == hash {
+		return nil
+	}
 
 	existing.Spec = hpa.Spec
+	setSpecHash(existing, hash)
 	logger.Info("Updating HorizontalPodAutoscaler", "name", hpa.Name)
 	return r.Update(ctx, existing)
 }

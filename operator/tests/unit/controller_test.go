@@ -38,6 +38,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
+	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
@@ -358,28 +359,34 @@ func TestReconcileAllComponents(t *testing.T) {
 		})
 
 		t.Run("Cleanup_on_deletion", func(t *testing.T) {
+			// envtest runs etcd + kube-apiserver but NOT kube-controller-manager,
+			// so the garbage collector never runs: deleting the CR does not remove
+			// owned namespaced resources here. Assert the operator's real contract:
+			//  1. owned namespaced resources carry a controller owner reference to
+			//     the CR, so a real cluster's GC collects them;
+			//  2. the finalizer removes the CR; and
+			//  3. the finalizer explicitly deletes cluster-scoped RBAC (which has
+			//     no owner reference and would otherwise be orphaned).
 			tf := &telemetryflowv1alpha1.TelemetryFlow{}
-			err := k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, tf)
-			require.NoError(t, err)
+			require.NoError(t, k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, tf))
 
-			err = k8sClient.Delete(ctx, tf)
-			require.NoError(t, err)
+			backend := &appsv1.Deployment{}
+			require.NoError(t, k8sClient.Get(ctx, types.NamespacedName{Name: fmt.Sprintf("%s-backend", name), Namespace: namespace}, backend))
+			assert.True(t, metav1.IsControlledBy(backend, tf), "Backend Deployment should be controller-owned by the CR for GC")
+
+			postgres := &appsv1.StatefulSet{}
+			require.NoError(t, k8sClient.Get(ctx, types.NamespacedName{Name: fmt.Sprintf("%s-postgresql", name), Namespace: namespace}, postgres))
+			assert.True(t, metav1.IsControlledBy(postgres, tf), "PostgreSQL StatefulSet should be controller-owned by the CR for GC")
+
+			require.NoError(t, k8sClient.Delete(ctx, tf))
 
 			require.Eventually(t, func() bool {
 				return errors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, &telemetryflowv1alpha1.TelemetryFlow{}))
-			}, timeout, interval, "TelemetryFlow CR should be removed")
+			}, timeout, interval, "TelemetryFlow CR should be removed by the finalizer")
 
 			require.Eventually(t, func() bool {
-				return errors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Name: fmt.Sprintf("%s-backend", name), Namespace: namespace}, &appsv1.Deployment{}))
-			}, timeout, interval, "Backend Deployment should be cleaned up")
-
-			require.Eventually(t, func() bool {
-				return errors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Name: fmt.Sprintf("%s-postgresql", name), Namespace: namespace}, &appsv1.StatefulSet{}))
-			}, timeout, interval, "PostgreSQL StatefulSet should be cleaned up")
-
-			require.Eventually(t, func() bool {
-				return errors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Name: fmt.Sprintf("%s-secrets", name), Namespace: namespace}, &corev1.Secret{}))
-			}, timeout, interval, "Secrets should be cleaned up")
+				return errors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Name: fmt.Sprintf("%s-collector", name)}, &rbacv1.ClusterRole{}))
+			}, timeout, interval, "collector ClusterRole should be deleted by the finalizer")
 		})
 	})
 }
@@ -503,12 +510,17 @@ func TestReconcileUpdateReplicas(t *testing.T) {
 			return fetched.Status.Phase == "Ready"
 		}, timeout, interval, "Status should reach Ready phase")
 
-		fetched := &telemetryflowv1alpha1.TelemetryFlow{}
-		err = k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, fetched)
-		require.NoError(t, err)
-
-		fetched.Spec.Backend.Replicas = 3
-		err = k8sClient.Update(ctx, fetched)
+		// The reconciler writes status/finalizer concurrently, so a plain
+		// Get-then-Update races and can fail with an optimistic-lock conflict.
+		// Retry on conflict against the latest version.
+		err = retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			fetched := &telemetryflowv1alpha1.TelemetryFlow{}
+			if getErr := k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: namespace}, fetched); getErr != nil {
+				return getErr
+			}
+			fetched.Spec.Backend.Replicas = 3
+			return k8sClient.Update(ctx, fetched)
+		})
 		require.NoError(t, err)
 
 		require.Eventually(t, func() bool {
