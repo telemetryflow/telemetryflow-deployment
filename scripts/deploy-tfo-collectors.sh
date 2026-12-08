@@ -13,11 +13,11 @@
 #   tfo-agent (source cluster) --> tfo-collector-<cluster> --> tfo-backend:3100
 #
 # IMPORTANT: These are SEPARATE Helm releases from the main `telemetryflow`
-# release. The chart enables every component by default (tfoBackend,
-# postgresql, clickhouse, nats, tfoViz, bullmq, valkey), so each collector
-# release explicitly disables them. Do NOT pass the platform overlay
-# (tfo-staging.yaml / tfo-production.yaml) as a base values file — that
-# would render a full duplicate stack per cluster.
+# release. They use the STANDALONE helm/tfo-collector chart (collector only —
+# no tfoBackend/postgresql/clickhouse/nats/tfoViz/bullmq/valkey), so a
+# collector-only deploy can never accidentally stand up a duplicate platform.
+# Do NOT pass the platform overlay (tfo-staging.yaml / tfo-production.yaml)
+# as a base values file — that would render a full duplicate stack per cluster.
 #
 # Clusters are whatever manifests exist on disk — not a hardcoded list, so
 # adding a monitored cluster only needs its manifest added:
@@ -48,7 +48,7 @@ TIMEOUT="${TIMEOUT:-10m}"
 ENVIRONMENT="${ENVIRONMENT:-staging}"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-CHART_DIR="$(cd "${SCRIPT_DIR}/../helm/telemetryflow" && pwd)"
+CHART_DIR="$(cd "${SCRIPT_DIR}/../helm/tfo-collector" && pwd)"
 
 info()  { echo "==> $*"; }
 warn()  { echo "WARN: $*" >&2; }
@@ -81,32 +81,13 @@ discover_clusters() {
   done
 }
 
-# Everything owned by the main `telemetryflow` release must be switched off
-# here, or Helm either stands up a duplicate platform or refuses the install
-# with "invalid ownership metadata" for shared objects.
-#
-# global.createNamespace=false — the Namespace belongs to the primary release.
-# <component>.enabled=false    — also suppresses that component's Secret
-#                                (secrets.yaml gates blocks on the same flag).
-# exporters.*                  — sidecar exporter Services are shared, not
-#                                per-cluster.
-DISABLE_COMPONENTS=(
+# The standalone helm/tfo-collector chart ships only the collector, so there
+# are no platform components to switch off here. The one flag that still
+# matters is namespace ownership: the Namespace belongs to the primary
+# `telemetryflow` release, so collector releases must not try to create it
+# (otherwise Helm refuses the install with "invalid ownership metadata").
+HELM_OVERRIDES=(
   global.createNamespace=false
-  tfoAgent.enabled=false
-  tfoBackend.enabled=false
-  tfoViz.enabled=false
-  cacheRedis.enabled=false
-  cacheValkey.enabled=false
-  queueValkey.enabled=false
-  bullmq.enabled=false
-  nats.enabled=false
-  postgresql.enabled=false
-  clickhouse.enabled=false
-  exporters.redis.enabled=false
-  exporters.nats.enabled=false
-  exporters.postgresql.enabled=false
-  exporters.clickhouse.enabled=false
-  monitoring.enabled=false
 )
 
 CLUSTERS=()
@@ -197,8 +178,8 @@ for CLUSTER in "${CLUSTERS[@]}"; do
     --namespace "${NAMESPACE}"
     --timeout "${TIMEOUT}"
   )
-  for gating in "${DISABLE_COMPONENTS[@]}"; do
-    helm_args+=(--set "${gating}")
+  for override in "${HELM_OVERRIDES[@]}"; do
+    helm_args+=(--set "${override}")
   done
 
   if [[ "${DRY_RUN}" == "true" ]]; then
