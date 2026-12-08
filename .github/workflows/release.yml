@@ -20,9 +20,12 @@ jobs:
     secrets: inherit
 
   helm-package:
-    name: Package & Publish Helm Chart
+    name: Package & Publish Helm Charts
     runs-on: ubuntu-latest
     needs: [test]
+    env:
+      DOCKERHUB_USERNAME: telemetryflowid
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -31,24 +34,42 @@ jobs:
         with:
           version: v3.16.3
 
-      - name: Login to GHCR
-        run: echo "${{ secrets.TELEMETRYFLOW_GITHUB_TOKEN }}" | helm registry login ghcr.io -u ${{ github.actor }} --password-stdin
+      - name: Login to Docker Hub (OCI)
+        run: |
+          if [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "DOCKERHUB_TOKEN is not set — cannot publish charts." >&2
+            exit 1
+          fi
+          echo "$DOCKERHUB_TOKEN" | helm registry login registry-1.docker.io -u "$DOCKERHUB_USERNAME" --password-stdin
 
-      - name: Package Helm Chart
+      - name: Package Helm charts
         run: |
           VERSION="${GITHUB_REF#refs/tags/v}"
           # Chart --version must be strict SemVer2; a numeric pre-release like 049
           # (leading zero) is invalid. Carry the trailing pipeline counter as build
           # metadata instead (2.6.0-049 -> 2.6.0+049); --app-version keeps the raw tag.
           CHART_VERSION="$(printf '%s' "$VERSION" | sed -E 's/-([0-9]+)$/+\1/')"
+          mkdir -p dist
+          # Umbrella chart tracks the platform release tag (app-version + chart version).
           helm package "$HELM_CHART" \
             --app-version "$VERSION" \
             --version "$CHART_VERSION" \
             --destination ./dist
+          # Standalone charts version independently from their own Chart.yaml so a
+          # consumer who needs only the agent or only the collector can pull a
+          # self-contained chart. Lint first so a broken chart fails the publish.
+          for c in helm/tfo-agent helm/tfo-collector; do
+            helm lint "$c" --strict
+            helm package "$c" --destination ./dist
+          done
+          ls -1 ./dist
 
-      - name: Publish to GHCR (OCI)
+      - name: Publish charts to Docker Hub (OCI)
         run: |
-          helm push ./dist/telemetryflow-*.tgz oci://ghcr.io/${{ github.repository }}/charts
+          for tgz in ./dist/*.tgz; do
+            echo "== pushing $(basename "$tgz")"
+            helm push "$tgz" "oci://registry-1.docker.io/$DOCKERHUB_USERNAME"
+          done
 
   operator-build:
     name: Build & Push Operator Image
@@ -144,7 +165,8 @@ jobs:
             ${{ steps.changelog.outputs.changelog }}
 
             ## Artifacts
-            - Helm chart published to `oci://ghcr.io/${{ github.repository }}/charts/telemetryflow`
+            Helm charts (OCI) — published to Docker Hub:
+            - `oci://registry-1.docker.io/telemetryflowid/{telemetryflow,tfo-agent,tfo-collector}`
             - Operator image: `${{ env.OPERATOR_IMG }}:${{ github.ref_name }}`
           draft: false
           prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-alpha') }}

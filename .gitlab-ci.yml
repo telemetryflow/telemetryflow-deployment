@@ -198,11 +198,25 @@ helm-package:
     # (leading zero) is invalid. Carry the trailing pipeline counter as build
     # metadata instead (2.6.0-049 -> 2.6.0+049); --app-version keeps the raw tag.
     - CHART_VERSION="$(printf '%s' "${VERSION}" | sed -E 's/-([0-9]+)$/+\1/')"
+    - mkdir -p dist
+    # Umbrella chart tracks the platform release tag; the standalone charts keep
+    # their own independent Chart.yaml versions (self-contained agent-only /
+    # collector-only installs). Lint first so a broken chart fails the publish.
     - helm package "${HELM_CHART}" --app-version "${VERSION}" --version "${CHART_VERSION}" --destination ./dist
-    # GitLab's OCI registry needs an authenticated session; without a login helm
-    # requests an anonymous token and the registry returns 403 on the push scope.
+    - for c in helm/tfo-agent helm/tfo-collector; do helm lint "$c" --strict; helm package "$c" --destination ./dist; done
+    # 1) GitLab's own OCI registry (internal). Needs an authenticated session;
+    #    without a login helm requests an anonymous token and the push 403s.
     - helm registry login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
-    - helm push ./dist/telemetryflow-*.tgz "oci://${CI_REGISTRY_IMAGE}/charts"
+    - for tgz in ./dist/*.tgz; do helm push "$tgz" "oci://${CI_REGISTRY_IMAGE}/charts"; done
+    # 2) Docker Hub (global, OCI) under the telemetryflowid namespace — same creds
+    #    as the operator image push. Skipped automatically if DOCKERHUB_TOKEN is unset.
+    - |
+      if [ -n "${DOCKERHUB_TOKEN}" ]; then
+        echo "${DOCKERHUB_TOKEN}" | helm registry login registry-1.docker.io -u "${DOCKERHUB_USERNAME:-telemetryflowid}" --password-stdin
+        for tgz in ./dist/*.tgz; do helm push "$tgz" "oci://registry-1.docker.io/${DOCKERHUB_USERNAME:-telemetryflowid}"; done
+      else
+        echo "DOCKERHUB_TOKEN not set — skipping Docker Hub chart publish."
+      fi
   artifacts:
     paths:
       - dist/
