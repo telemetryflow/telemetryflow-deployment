@@ -213,7 +213,7 @@ helm-package:
     - |
       if [ -n "${DOCKERHUB_TOKEN}" ]; then
         echo "${DOCKERHUB_TOKEN}" | helm registry login registry-1.docker.io -u "${DOCKERHUB_USERNAME:-telemetryflowid}" --password-stdin
-        for tgz in ./dist/*.tgz; do helm push "$tgz" "oci://registry-1.docker.io/${DOCKERHUB_USERNAME:-telemetryflowid}"; done
+        for tgz in ./dist/*.tgz; do helm push "$tgz" "oci://registry-1.docker.io/telemetryflow"; done
       else
         echo "DOCKERHUB_TOKEN not set — skipping Docker Hub chart publish."
       fi
