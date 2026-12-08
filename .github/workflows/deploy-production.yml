@@ -34,7 +34,7 @@ permissions:
 env:
   HELM_CHART: helm/telemetryflow
   RELEASE_NAME: telemetryflow
-  NAMESPACE: telemetryflow
+  NAMESPACE: observability
 
 jobs:
   deploy:
@@ -51,7 +51,7 @@ jobs:
       - name: Set up Helm
         uses: azure/setup-helm@v4
         with:
-          version: v3.14.0
+          version: v3.16.3
 
       - name: Set up kubectl
         uses: azure/setup-kubectl@v3
@@ -94,7 +94,7 @@ jobs:
             --namespace "$NAMESPACE" \
             --create-namespace \
             -f helm/telemetryflow/values.yaml \
-            -f manifest/tfo-production.yaml \
+            -f helm/values/production/tfo-production.yaml \
             --timeout 10m \
             --wait \
             --history-max 5

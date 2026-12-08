@@ -26,8 +26,8 @@ flowchart TD
         GL_MAIN --> GL_MANUAL["deploy:production<br/>when: manual"]
     end
 
-    GH_STAGE --> K8S_STG["K8s Cluster (Staging)<br/>helm upgrade -f manifest/tfo-staging.yaml"]
-    GH_PROD --> K8S_PRD["K8s Cluster (Production)<br/>helm upgrade -f manifest/tfo-production.yaml"]
+    GH_STAGE --> K8S_STG["K8s Cluster (Staging)<br/>helm upgrade -f helm/values/staging/tfo-staging.yaml"]
+    GH_PROD --> K8S_PRD["K8s Cluster (Production)<br/>helm upgrade -f helm/values/production/tfo-production.yaml"]
     GL_STAGE --> K8S_STG
     GL_MANUAL --> K8S_PRD
 
@@ -49,7 +49,7 @@ flowchart LR
         S1["Checkout"] --> S2["Setup Helm"]
         S2 --> S3["helm lint"]
         S3 --> S4["helm diff"]
-        S4 --> S5["helm upgrade<br/>-f manifest/tfo-staging.yaml"]
+        S4 --> S5["helm upgrade<br/>-f helm/values/staging/tfo-staging.yaml"]
     end
 
     subgraph "Production Pipeline"
@@ -57,7 +57,7 @@ flowchart LR
         P2 --> P3["helm lint"]
         P3 --> P4["helm diff"]
         P4 --> P5{Environment: production<br/>Required Reviewers}
-        P5 --> P6["helm upgrade<br/>-f manifest/tfo-production.yaml"]
+        P5 --> P6["helm upgrade<br/>-f helm/values/production/tfo-production.yaml"]
     end
 
     style P5 fill:#fce4ec
@@ -117,7 +117,7 @@ jobs:
           helm upgrade telemetryflow ./helm/telemetryflow \
             --install \
             --namespace observability --create-namespace \
-            -f ./manifest/tfo-staging.yaml \
+            -f ./helm/values/staging/tfo-staging.yaml \
             --timeout 5m --wait
 
   deploy-production:
@@ -132,13 +132,13 @@ jobs:
       - name: Diff
         run: |
           helm diff upgrade telemetryflow ./helm/telemetryflow \
-            -f ./manifest/tfo-production.yaml
+            -f ./helm/values/production/tfo-production.yaml
       - name: Deploy to production
         run: |
           helm upgrade telemetryflow ./helm/telemetryflow \
             --install \
             --namespace observability --create-namespace \
-            -f ./manifest/tfo-production.yaml \
+            -f ./helm/values/production/tfo-production.yaml \
             --timeout 10m --wait
 ```
 
@@ -206,7 +206,7 @@ lint-production:
   image: alpine/helm:3.14
   script:
     - helm diff upgrade telemetryflow ${HELM_CHART}
-      -f ${HELM_CHART}/manifest/tfo-staging.yaml
+      -f ${HELM_CHART}/../helm/values/staging/tfo-staging.yaml
   only:
     - develop
 
@@ -215,7 +215,7 @@ lint-production:
   image: alpine/helm:3.14
   script:
     - helm diff upgrade telemetryflow ${HELM_CHART}
-      -f ${HELM_CHART}/manifest/tfo-production.yaml
+      -f ${HELM_CHART}/../helm/values/production/tfo-production.yaml
   only:
     - main
 
@@ -226,7 +226,7 @@ deploy-staging:
     - helm upgrade telemetryflow ${HELM_CHART}
       --install
       --namespace ${NAMESPACE} --create-namespace
-      -f ${HELM_CHART}/manifest/tfo-staging.yaml
+      -f ${HELM_CHART}/../helm/values/staging/tfo-staging.yaml
       --timeout 5m --wait
   only:
     - develop
@@ -239,7 +239,7 @@ deploy-production:
     - helm upgrade telemetryflow ${HELM_CHART}
       --install
       --namespace ${NAMESPACE} --create-namespace
-      -f ${HELM_CHART}/manifest/tfo-production.yaml
+      -f ${HELM_CHART}/../helm/values/production/tfo-production.yaml
       --timeout 10m --wait
   only:
     - main
@@ -291,7 +291,7 @@ deploy-eks-staging:
         helm upgrade telemetryflow ./helm/telemetryflow \
           --install \
           --namespace observability --create-namespace \
-          -f ./manifest/tfo-eks-staging.yaml \
+          -f ./helm/values/eks-staging/tfo-eks-staging.yaml \
           --timeout 5m --wait
 
 deploy-eks-production:
@@ -313,7 +313,7 @@ deploy-eks-production:
         helm upgrade telemetryflow ./helm/telemetryflow \
           --install \
           --namespace observability --create-namespace \
-          -f ./manifest/tfo-eks-production.yaml \
+          -f ./helm/values/eks-production/tfo-eks-production.yaml \
           --timeout 10m --wait
 ```
 
@@ -328,7 +328,7 @@ deploy-eks-staging:
     - helm upgrade telemetryflow ${HELM_CHART}
       --install
       --namespace ${NAMESPACE} --create-namespace
-      -f ${HELM_CHART}/manifest/tfo-eks-staging.yaml
+      -f ${HELM_CHART}/../helm/values/eks-staging/tfo-eks-staging.yaml
       --timeout 5m --wait
   only:
     - develop
@@ -342,7 +342,7 @@ deploy-eks-production:
     - helm upgrade telemetryflow ${HELM_CHART}
       --install
       --namespace ${NAMESPACE} --create-namespace
-      -f ${HELM_CHART}/manifest/tfo-eks-production.yaml
+      -f ${HELM_CHART}/../helm/values/eks-production/tfo-eks-production.yaml
       --timeout 10m --wait
   only:
     - main

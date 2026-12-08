@@ -30,7 +30,7 @@
 global:
   environment: staging
   namespace: observability
-  clusterName: telemetryflow-staging-rke2
+  clusterName: telemetryflow-staging
   timezone: Asia/Jakarta
   imagePullPolicy: Always
   imagePullSecrets: []
@@ -144,7 +144,7 @@ tfoAgent:
   kubernetes:
     enabled: true
     clusterProvider: rancher
-    # clusterName: auto-detected from CLUSTER_NAME env (telemetryflow-staging-rke2)
+    # clusterName: auto-detected from CLUSTER_NAME env (telemetryflow-staging)
     # clusterId: auto-registered (find-or-create) on startup
     resources:
       requests:
@@ -178,7 +178,7 @@ tfoAgent:
           coredns_service: "" # Auto-discover via pod labels (RKE2: app.kubernetes.io/name=rke2-coredns)
           container_extended_metrics: true
           pv_io_stats: true
-          cluster_name: "telemetryflow-staging-rke2"
+          cluster_name: "telemetryflow-staging"
           cluster_provider: "rancher"
           cluster_id: ""
 
@@ -726,7 +726,7 @@ tfoBackend:
     DEFAULT_TENANT_CODE: "TELEMETRYFLOW"
 
     # ── Kubernetes Identity ────────────────────────────────────────────────────
-    CLUSTER_NAME: "telemetryflow-staging-rke2"
+    CLUSTER_NAME: "telemetryflow-staging"
 
   initContainers:
     runMigrations:

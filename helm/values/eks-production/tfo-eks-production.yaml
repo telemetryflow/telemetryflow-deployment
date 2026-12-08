@@ -1,6 +1,7 @@
 global:
   environment: production
-  clusterName: tfo-eks-production
+  namespace: observability
+  clusterName: telemetryflow-eks-production
   timezone: Asia/Jakarta
   domain: telemetryflow.eks
   tls:

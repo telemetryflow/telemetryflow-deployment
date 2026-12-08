@@ -36,7 +36,7 @@
 global:
   environment: production
   namespace: observability
-  clusterName: telemetryflow-prod-rke2
+  clusterName: telemetryflow-production
   timezone: Asia/Jakarta
   imagePullPolicy: Always
   imagePullSecrets:
@@ -151,7 +151,7 @@ tfoAgent:
   kubernetes:
     enabled: true
     clusterProvider: rancher
-    # clusterName: auto-detected from CLUSTER_NAME env (telemetryflow-prod-rke2)
+    # clusterName: auto-detected from CLUSTER_NAME env (telemetryflow-production)
     # clusterId: auto-registered (find-or-create) on startup; or pre-set TELEMETRYFLOW_K8S_CLUSTER_ID in tfo-agent-credentials Secret
     resources:
       requests:
@@ -186,7 +186,7 @@ tfoAgent:
           coredns_service: "" # Auto-discover via pod labels (RKE2: app.kubernetes.io/name=rke2-coredns)
           container_extended_metrics: true # cpu_throttled, memory_working_set, oom
           pv_io_stats: true
-          cluster_name: "telemetryflow-prod-rke2"
+          cluster_name: "telemetryflow-production"
           cluster_provider: "rancher"
           cluster_id: ""
 
@@ -734,7 +734,7 @@ tfoBackend:
     DEFAULT_TENANT_CODE: "TELEMETRYFLOW"
 
     # ── Kubernetes Identity ────────────────────────────────────────────────────
-    CLUSTER_NAME: "telemetryflow-prod-rke2"
+    CLUSTER_NAME: "telemetryflow-production"
 
   initContainers:
     runMigrations:

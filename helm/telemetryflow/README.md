@@ -151,7 +151,7 @@ Helm merges values left to right. Values on the right override values on the lef
 
 | Deployment            | Files (left to right)                                               |
 | --------------------- | ------------------------------------------------------------------- |
-| TFO Staging           | `values.yaml` + `manifest/tfo-staging.yaml`                         |
+| TFO Staging           | `values.yaml` + `helm/values/staging/tfo-staging.yaml`                         |
 | TFO Production        | `values.yaml` + `values-production.yaml`                            |
 | Nusametric Staging    | `values.yaml` + `manifest/nusametric-staging.yaml`                  |
 | Nusametric Production | `values.yaml` + `values-nusametric.yaml` + `values-production.yaml` |
@@ -165,7 +165,7 @@ Helm merges values left to right. Values on the right override values on the lef
 ```bash
 helm upgrade --install telemetryflow . \
   -f values.yaml \
-  -f ../manifest/tfo-staging.yaml \
+  -f ../helm/values/staging/tfo-staging.yaml \
   -n observability --create-namespace \
   --timeout 15m --wait
 ```
@@ -222,13 +222,13 @@ helm upgrade --install nusametric . \
 # Preview rendered templates
 helm template telemetryflow . \
   -f values.yaml \
-  -f ../manifest/tfo-staging.yaml \
+  -f ../helm/values/staging/tfo-staging.yaml \
   --namespace telemetryflow-staging
 
 # Test install without applying
 helm install telemetryflow . \
   -f values.yaml \
-  -f ../manifest/tfo-staging.yaml \
+  -f ../helm/values/staging/tfo-staging.yaml \
   -n observability \
   --dry-run --debug
 ```

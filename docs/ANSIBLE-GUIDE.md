@@ -172,7 +172,7 @@ flowchart TD
     subgraph "Phase 3 — Deploy TelemetryFlow"
         P3["03-deploy-telemetryflow.yml"] --> HELM_INSTALL["Install Helm"]
         HELM_INSTALL --> NS["Create namespace"]
-        NS --> DEPLOY["helm upgrade --install<br/>-f manifest/tfo-staging.yaml"]
+        NS --> DEPLOY["helm upgrade --install<br/>-f helm/values/staging/tfo-staging.yaml"]
     end
 
     P3 --> P4

@@ -275,10 +275,10 @@ flowchart LR
 
 | Environment    | Manifest File                      | Cluster Type   | Approval Required |
 | -------------- | ---------------------------------- | -------------- | ----------------- |
-| Staging        | `manifest/tfo-staging.yaml`        | On-prem / RKE2 | No (auto-deploy)  |
-| Production     | `manifest/tfo-production.yaml`     | On-prem / RKE2 | Yes               |
-| EKS Staging    | `manifest/tfo-eks-staging.yaml`    | AWS EKS        | No (auto-deploy)  |
-| EKS Production | `manifest/tfo-eks-production.yaml` | AWS EKS        | Yes               |
+| Staging        | `helm/values/staging/tfo-staging.yaml`        | On-prem / RKE2 | No (auto-deploy)  |
+| Production     | `helm/values/production/tfo-production.yaml`     | On-prem / RKE2 | Yes               |
+| EKS Staging    | `helm/values/eks-staging/tfo-eks-staging.yaml`    | AWS EKS        | No (auto-deploy)  |
+| EKS Production | `helm/values/eks-production/tfo-eks-production.yaml` | AWS EKS        | Yes               |
 
 ### Commands
 
@@ -287,35 +287,35 @@ flowchart LR
 helm upgrade telemetryflow ./helm/telemetryflow \
   --install \
   --namespace observability --create-namespace \
-  -f values.yaml -f manifest/tfo-staging.yaml \
+  -f values.yaml -f helm/values/staging/tfo-staging.yaml \
   --timeout 5m --wait
 
 # Production (on-prem)
 helm upgrade telemetryflow ./helm/telemetryflow \
   --install \
   --namespace observability --create-namespace \
-  -f values.yaml -f manifest/tfo-production.yaml \
+  -f values.yaml -f helm/values/production/tfo-production.yaml \
   --timeout 10m --wait
 
 # EKS Staging
 helm upgrade telemetryflow ./helm/telemetryflow \
   --install \
   --namespace observability --create-namespace \
-  -f values.yaml -f manifest/tfo-eks-staging.yaml \
+  -f values.yaml -f helm/values/eks-staging/tfo-eks-staging.yaml \
   --timeout 5m --wait
 
 # EKS Production
 helm upgrade telemetryflow ./helm/telemetryflow \
   --install \
   --namespace observability --create-namespace \
-  -f values.yaml -f manifest/tfo-eks-production.yaml \
+  -f values.yaml -f helm/values/eks-production/tfo-eks-production.yaml \
   --timeout 10m --wait
 
 # Custom overrides
 helm upgrade telemetryflow ./helm/telemetryflow \
   --install \
   --namespace observability --create-namespace \
-  -f values.yaml -f manifest/tfo-staging.yaml \
+  -f values.yaml -f helm/values/staging/tfo-staging.yaml \
   --set secrets.backend.JWT_SECRET="$(openssl rand -hex 32)" \
   --timeout 5m --wait
 
@@ -324,11 +324,11 @@ make helm-lint
 
 # Template (dry-run render)
 helm template telemetryflow ./helm/telemetryflow \
-  -f values.yaml -f manifest/tfo-staging.yaml
+  -f values.yaml -f helm/values/staging/tfo-staging.yaml
 
 # Diff (requires helm-diff plugin)
 helm diff upgrade telemetryflow ./helm/telemetryflow \
-  -f values.yaml -f manifest/tfo-production.yaml
+  -f values.yaml -f helm/values/production/tfo-production.yaml
 ```
 
 ## Operator Deployment

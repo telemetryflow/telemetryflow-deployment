@@ -231,19 +231,19 @@ make ansible-k8s-deploy
 # Staging (on-prem)
 helm install telemetryflow ./helm/telemetryflow \
   -f ./helm/telemetryflow/values.yaml \
-  -f ./manifest/tfo-staging.yaml \
+  -f ./helm/values/staging/tfo-staging.yaml \
   -n telemetryflow --create-namespace
 
 # Production (on-prem)
 helm install telemetryflow ./helm/telemetryflow \
   -f ./helm/telemetryflow/values.yaml \
-  -f ./manifest/tfo-production.yaml \
+  -f ./helm/values/production/tfo-production.yaml \
   -n telemetryflow
 
 # EKS Production
 helm install telemetryflow ./helm/telemetryflow \
   -f ./helm/telemetryflow/values.yaml \
-  -f ./manifest/tfo-eks-production.yaml \
+  -f ./helm/values/eks-production/tfo-eks-production.yaml \
   -n telemetryflow
 ```
 
@@ -457,7 +457,7 @@ The Helm chart uses a manifest overlay pattern — a single `values.yaml` base w
 # Pattern: -f values.yaml -f manifest/<overlay>.yaml
 helm install telemetryflow ./helm/telemetryflow \
   -f ./helm/telemetryflow/values.yaml \
-  -f ./manifest/tfo-staging.yaml \
+  -f ./helm/values/staging/tfo-staging.yaml \
   -n telemetryflow
 ```
 

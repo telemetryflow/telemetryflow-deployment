@@ -39,10 +39,10 @@ Configuration is layered — later layers override earlier ones:
 ```mermaid
 flowchart BT
     DEFAULTS["values.yaml<br/>Base defaults<br/>Minimal resources"]
-    STAGING["manifest/tfo-staging.yaml<br/>Staging overrides"]
-    PROD["manifest/tfo-production.yaml<br/>Production overrides"]
-    EKS_S["manifest/tfo-eks-staging.yaml<br/>EKS staging overrides"]
-    EKS_P["manifest/tfo-eks-production.yaml<br/>EKS production overrides"]
+    STAGING["helm/values/staging/tfo-staging.yaml<br/>Staging overrides"]
+    PROD["helm/values/production/tfo-production.yaml<br/>Production overrides"]
+    EKS_S["helm/values/eks-staging/tfo-eks-staging.yaml<br/>EKS staging overrides"]
+    EKS_P["helm/values/eks-production/tfo-eks-production.yaml<br/>EKS production overrides"]
     CLI["--set key=value<br/>CLI overrides"]
 
     DEFAULTS --> STAGING --> CLI
@@ -62,10 +62,10 @@ flowchart BT
 
 | File                               | Environment | Cluster | Replicas | TLS | HPA | Secrets `create` |
 | ---------------------------------- | ----------- | ------- | -------- | --- | --- | ---------------- |
-| `manifest/tfo-staging.yaml`        | staging     | On-prem | 1        | No  | No  | `true`           |
-| `manifest/tfo-production.yaml`     | production  | On-prem | 3        | Yes | Yes | `false`          |
-| `manifest/tfo-eks-staging.yaml`    | staging     | AWS EKS | 1        | No  | No  | `true`           |
-| `manifest/tfo-eks-production.yaml` | production  | AWS EKS | 3        | Yes | Yes | `false`          |
+| `helm/values/staging/tfo-staging.yaml`        | staging     | On-prem | 1        | No  | No  | `true`           |
+| `helm/values/production/tfo-production.yaml`     | production  | On-prem | 3        | Yes | Yes | `false`          |
+| `helm/values/eks-staging/tfo-eks-staging.yaml`    | staging     | AWS EKS | 1        | No  | No  | `true`           |
+| `helm/values/eks-production/tfo-eks-production.yaml` | production  | AWS EKS | 3        | Yes | Yes | `false`          |
 
 ### Secret Management per Environment
 
@@ -108,7 +108,7 @@ flowchart TD
 helm upgrade telemetryflow ./helm/telemetryflow \
   --install \
   --namespace observability --create-namespace \
-  -f values.yaml -f manifest/tfo-staging.yaml \
+  -f values.yaml -f helm/values/staging/tfo-staging.yaml \
   --timeout 5m --wait
 ```
 
@@ -128,7 +128,7 @@ kubectl create secret generic telemetryflow-secrets \
 helm upgrade telemetryflow ./helm/telemetryflow \
   --install \
   --namespace observability --create-namespace \
-  -f values.yaml -f manifest/tfo-production.yaml \
+  -f values.yaml -f helm/values/production/tfo-production.yaml \
   --timeout 10m --wait
 ```
 
@@ -138,7 +138,7 @@ helm upgrade telemetryflow ./helm/telemetryflow \
 helm upgrade telemetryflow ./helm/telemetryflow \
   --install \
   --namespace observability --create-namespace \
-  -f values.yaml -f manifest/tfo-eks-staging.yaml \
+  -f values.yaml -f helm/values/eks-staging/tfo-eks-staging.yaml \
   --timeout 5m --wait
 ```
 
@@ -158,7 +158,7 @@ kubectl create secret generic telemetryflow-secrets \
 helm upgrade telemetryflow ./helm/telemetryflow \
   --install \
   --namespace observability --create-namespace \
-  -f values.yaml -f manifest/tfo-eks-production.yaml \
+  -f values.yaml -f helm/values/eks-production/tfo-eks-production.yaml \
   --timeout 10m --wait
 ```
 
@@ -325,11 +325,11 @@ tfoBackend:
 ```bash
 # 1. Check what will change
 helm diff upgrade telemetryflow ./helm/telemetryflow \
-  -f values.yaml -f manifest/tfo-production.yaml
+  -f values.yaml -f helm/values/production/tfo-production.yaml
 
 # 2. Upgrade
 helm upgrade telemetryflow ./helm/telemetryflow \
-  -f values.yaml -f manifest/tfo-production.yaml \
+  -f values.yaml -f helm/values/production/tfo-production.yaml \
   --timeout 10m --wait
 
 # 3. Verify
