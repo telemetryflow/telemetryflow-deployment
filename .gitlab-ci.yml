@@ -195,6 +195,9 @@ helm-package:
     # metadata instead (2.6.0-049 -> 2.6.0+049); --app-version keeps the raw tag.
     - CHART_VERSION="$(printf '%s' "${VERSION}" | sed -E 's/-([0-9]+)$/+\1/')"
     - helm package "${HELM_CHART}" --app-version "${VERSION}" --version "${CHART_VERSION}" --destination ./dist
+    # GitLab's OCI registry needs an authenticated session; without a login helm
+    # requests an anonymous token and the registry returns 403 on the push scope.
+    - helm registry login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
     - helm push ./dist/telemetryflow-*.tgz "oci://${CI_REGISTRY_IMAGE}/charts"
   artifacts:
     paths:

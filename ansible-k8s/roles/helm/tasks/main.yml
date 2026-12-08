@@ -17,8 +17,9 @@
   failed_when: false
   changed_when: false
 
-- name: Install Helm v{{ helm_version }} (official tarball)
+- name: Install official Helm tarball v{{ helm_version }}
   # get-helm-3 script installs the v3 line only — Helm 4 needs the tarball.
+  # name[template]: the Jinja var must be the last token in the task name.
   ansible.builtin.shell: |
     set -euo pipefail
     cd /tmp
@@ -31,6 +32,8 @@
     /usr/local/bin/helm version --short
   args:
     executable: /bin/bash
+  # Installs/replaces the helm binary whenever the guard runs — a real change.
+  changed_when: true
   when: helm_installed is failed or helm_version not in helm_installed.stdout
 
 - name: Check local chart exists
@@ -92,11 +95,15 @@
   ansible.builtin.copy:
     src: "{{ telemetryflow_chart_path }}/"
     dest: "{{ telemetryflow_bundle_dir }}/helm/telemetryflow/"
+    # preserve the chart's own file/dir perms (risky-file-permissions).
+    mode: preserve
 
 - name: Sync deployment bundle (values overlay)
   ansible.builtin.copy:
     src: "{{ telemetryflow_chart_path }}/../values/{{ telemetryflow_env }}/"
     dest: "{{ telemetryflow_bundle_dir }}/helm/values/{{ telemetryflow_env }}/"
+    # preserve the overlay's own file/dir perms (risky-file-permissions).
+    mode: preserve
 
 - name: Sync deployment bundle (scripts)
   ansible.builtin.copy:
