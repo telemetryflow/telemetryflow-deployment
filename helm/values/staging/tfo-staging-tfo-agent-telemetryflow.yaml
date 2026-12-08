@@ -22,13 +22,13 @@ tfoAgent:
       cpu: "200m"
       memory: "256Mi"
 
-  # Remove BPF/PERFMON caps — not required without eBPF receiver
+  # Keep BPF/PERFMON caps (eBPF receiver enabled: network + tcp; needs Linux 5.8+ nodes)
   containerSecurityContext:
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true
     capabilities:
       drop: ["ALL"]
-      add: ["SYS_PTRACE"]
+      add: ["SYS_PTRACE", "BPF", "PERFMON"]
 
   config:
     telemetryflow:

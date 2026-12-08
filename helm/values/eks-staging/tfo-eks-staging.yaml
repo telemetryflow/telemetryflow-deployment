@@ -88,15 +88,15 @@ tfoAgent:
       cpu: "500m"
       memory: "1Gi"
 
-  # Remove BPF/PERFMON caps — not required without eBPF receiver
+  # Keep BPF/PERFMON caps (eBPF receiver enabled: network + tcp; needs Linux 5.8+ nodes)
   containerSecurityContext:
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true
     capabilities:
       drop: ["ALL"]
-      add: ["SYS_PTRACE"]
+      add: ["SYS_PTRACE", "BPF", "PERFMON"]
 
-  # Staging overrides: slower collection interval, eBPF off
+  # Staging overrides: slower collection interval, eBPF on
   config:
     # Option B: trust the self-signed in-cluster collector cert (skip_verify) and
     # keep the backend REST hop (QAN + heartbeat on :3100) PLAINTEXT in-cluster.

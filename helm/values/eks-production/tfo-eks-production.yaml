@@ -95,15 +95,15 @@ tfoAgent:
       cpu: "500m"
       memory: "512Mi"
 
-  # Drop BPF/PERFMON — re-enable once eBPF is verified on prod nodes
+  # Keep BPF/PERFMON caps (eBPF receiver enabled: network + tcp; needs Linux 5.8+ nodes)
   containerSecurityContext:
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true
     capabilities:
       drop: ["ALL"]
-      add: ["SYS_PTRACE"]
+      add: ["SYS_PTRACE", "BPF", "PERFMON"]
 
-  # Production: 15s collection interval (default from base values), eBPF off until verified
+  # Production: 15s collection interval (default from base values), eBPF on
   config:
     # Option B: trust the self-signed in-cluster collector cert (skip_verify) and
     # keep the backend REST hop (QAN + heartbeat on :3100) PLAINTEXT in-cluster.
