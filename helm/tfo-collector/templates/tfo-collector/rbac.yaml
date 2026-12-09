@@ -1,0 +1,37 @@
+{{/*
+TFO COLLECTOR — ClusterRole + ClusterRoleBinding (k8sattributes enrichment).
+Cluster-scoped; name is namespaced with the release namespace to avoid clashes
+when multiple collectors share a cluster.
+*/}}
+{{- if and .Values.tfoCollector.enabled .Values.tfoCollector.serviceAccount.create }}
+{{- if .Values.tfoCollector.rbac.create }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "telemetryflow.namespace" . }}-{{ .Values.tfoCollector.name }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.tfoCollector.name }}
+    app.kubernetes.io/component: collector
+    {{- include "telemetryflow.labels" . | nindent 4 }}
+rules:
+  {{- toYaml .Values.tfoCollector.rbac.rules | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "telemetryflow.namespace" . }}-{{ .Values.tfoCollector.name }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.tfoCollector.name }}
+    app.kubernetes.io/component: collector
+    {{- include "telemetryflow.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "telemetryflow.namespace" . }}-{{ .Values.tfoCollector.name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.tfoCollector.serviceAccount.name }}
+    namespace: {{ include "telemetryflow.namespace" . }}
+{{- end }}
+{{- end }}

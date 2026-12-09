@@ -1,0 +1,68 @@
+exporters:
+  # OTLP transport (DEFAULT = gRPC): the `otlp` exporter speaks gRPC to the
+  # collector's gRPC receiver on tfo_agent_collector_grpc_port (4317).
+  # HTTP alternative: replace this `otlp:` exporter with an `otlphttp:` one pointing
+  # at the collector HTTP receiver on tfo_agent_collector_http_port (4318), e.g.
+  #   otlphttp:
+  #     endpoint: "{{ tfo_agent_collector_host }}:{{ tfo_agent_collector_http_port | default(4318) }}"
+  # and list [otlphttp] instead of [otlp] in the pipelines' exporters below.
+  otlp:
+    endpoint: "{{ tfo_agent_collector_host }}:{{ tfo_agent_collector_grpc_port }}"
+    tls:
+      # Secure-by-default: verify the collector's TLS cert. Override
+      # tfo_agent_otlp_tls_insecure: true in group_vars only for trusted
+      # plaintext links (e.g. loopback/localhost collector).
+      insecure: {{ (tfo_agent_otlp_tls_insecure | default(false)) | string | lower }}
+    headers:
+      x-tfo-api-key-id: "${TFO_API_KEY_ID}"
+      x-tfo-api-key-secret: "${TFO_API_KEY_SECRET}"
+
+receivers:
+  hostmetrics:
+    collection_interval: 30s
+    scrapers:
+      cpu:
+      disk:
+      filesystem:
+      load:
+      memory:
+      network:
+      paging:
+      process:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  batch:
+    timeout: 5s
+    send_batch_size: 1024
+  memory_limiter:
+    check_interval: 5s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+  resource_detection:
+    detectors: [system]
+    system:
+      hostname_sources: [os]
+
+service:
+  pipelines:
+    metrics:
+      receivers: [hostmetrics, otlp]
+      processors: [memory_limiter, resource_detection, batch]
+      exporters: [otlp]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource_detection, batch]
+      exporters: [otlp]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource_detection, batch]
+      exporters: [otlp]
+  extensions: [health_check]
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:${TFO_AGENT_HEALTH_CHECK_PORT}

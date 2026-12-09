@@ -1,0 +1,12 @@
+# Generated at install time — never commit (may contain secrets)
+**/.env
+**/config/
+**/logs/
+**/certs/
+*.bak
+.DS_Store
+
+# Re-include the editable config templates (placeholders only). The repo-root
+# .gitignore ignores ".env.*"; these committed defaults are the exception.
+!**/.env.defaults
+

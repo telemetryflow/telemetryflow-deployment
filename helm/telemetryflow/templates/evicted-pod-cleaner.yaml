@@ -1,0 +1,121 @@
+{{/*
+Evicted-pod cleaner — sweeps terminal Evicted pods every 30 minutes.
+
+Evicted pods (node pressure / disk eviction) stay in the namespace as terminal
+`Evicted` rows forever: they clutter `kubectl get pods`, pollute pod-count
+metrics, and slow k8s-sync collectors. Kubernetes never garbage-collects them
+on its own — this CronJob deletes them explicitly.
+
+Deleting an Evicted pod only removes the dead object — it never touches live
+workloads. Scoped to `global.namespace` with a least-privilege Role
+(pods: get/list/delete only).
+*/}}
+{{- if .Values.evictedPodCleaner.enabled }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: evicted-pod-cleaner
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "telemetryflow.labels" . | nindent 4 }}
+    app.kubernetes.io/component: evicted-pod-cleaner
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: evicted-pod-cleaner
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "telemetryflow.labels" . | nindent 4 }}
+    app.kubernetes.io/component: evicted-pod-cleaner
+rules:
+  # Least privilege: read pods, delete only already-terminal (Failed/Evicted) ones.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: evicted-pod-cleaner
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "telemetryflow.labels" . | nindent 4 }}
+    app.kubernetes.io/component: evicted-pod-cleaner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: evicted-pod-cleaner
+subjects:
+  - kind: ServiceAccount
+    name: evicted-pod-cleaner
+    namespace: {{ .Values.global.namespace }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: evicted-pod-cleaner
+  namespace: {{ .Values.global.namespace }}
+  labels:
+    {{- include "telemetryflow.labels" . | nindent 4 }}
+    app.kubernetes.io/component: evicted-pod-cleaner
+spec:
+  {{- with .Values.evictedPodCleaner.schedule }}
+  schedule: "{{ . }}"
+  {{- else }}
+  schedule: "*/30 * * * *"
+  {{- end }}
+  # Never overlap sweeps; a running sweep blocks the next one.
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: {{ .Values.evictedPodCleaner.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.evictedPodCleaner.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            {{- include "telemetryflow.selectorLabels" . | nindent 12 }}
+            app.kubernetes.io/component: evicted-pod-cleaner
+        spec:
+          serviceAccountName: evicted-pod-cleaner
+          restartPolicy: Never
+          {{- with .Values.global.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            # alpine/k8s runs as root — keep hardening that works as root.
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: sweep
+              image: "{{ .Values.evictedPodCleaner.image.repository }}:{{ .Values.evictedPodCleaner.image.tag }}"
+              imagePullPolicy: {{ .Values.evictedPodCleaner.image.pullPolicy }}
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -eu
+                  echo "sweep: listing Failed-phase pods in namespace {{ .Values.global.namespace }}"
+                  # Failed phase covers Evicted (node/disk pressure) and other
+                  # terminal failures; only STATUS=Evicted rows are deleted.
+                  EVICTED="$(kubectl get pods -n {{ .Values.global.namespace }} --field-selector=status.phase=Failed --no-headers | awk '$3 == "Evicted" {print $1}')"
+                  if [ -z "$EVICTED" ]; then
+                    echo "sweep: no evicted pods found — nothing to delete"
+                    exit 0
+                  fi
+                  echo "sweep: deleting $(echo "$EVICTED" | wc -l | tr -d ' ') evicted pod(s):"
+                  echo "$EVICTED"
+                  echo "$EVICTED" | xargs kubectl delete pod -n {{ .Values.global.namespace }}
+                  echo "sweep: done"
+              resources:
+                {{- toYaml .Values.evictedPodCleaner.resources | nindent 16 }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+{{- end }}

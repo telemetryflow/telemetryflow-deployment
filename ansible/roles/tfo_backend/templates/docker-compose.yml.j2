@@ -1,0 +1,39 @@
+services:
+  backend:
+    image: {{ tfo_backend_image }}
+    container_name: {{ tfo_backend_container_name }}
+    restart: {{ tfo_backend_restart_policy }}
+    env_file:
+      - {{ tfo_backend_env_file }}
+    networks:
+      {{ tfo_platform_network_name }}:
+        ipv4_address: {{ tfo_backend_container_ip }}
+    ports:
+      - "{{ tfo_backend_port }}:{{ tfo_backend_port }}"
+      # Native OTLP/gRPC+TLS ingestion receiver
+      - "{{ tfo_backend_otlp_grpc_port | default(4317) }}:{{ tfo_backend_otlp_grpc_port | default(4317) }}"
+    volumes:
+      - "{{ tfo_platform_log_dir }}/backend:/var/log/telemetryflow"
+{% if tfo_backend_otlp_grpc_certs_host_dir | default('') %}
+      # TLS cert/key for the native OTLP/gRPC receiver (read-only). Directory
+      # must contain otlp-grpc.crt + otlp-grpc.key (matching OTLP_GRPC_TLS_*).
+      - "{{ tfo_backend_otlp_grpc_certs_host_dir }}:/etc/tfo/tls:ro"
+{% endif %}
+    logging:
+      driver: json-file
+      options:
+        max-size: "{{ tfo_backend_log_max_size }}"
+        max-file: "{{ tfo_backend_log_max_file }}"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:{{ tfo_backend_port }}/health"]
+      interval: {{ tfo_backend_healthcheck_interval }}
+      timeout: {{ tfo_backend_healthcheck_timeout }}
+      retries: {{ tfo_backend_healthcheck_retries }}
+    labels:
+      - "com.telemetryflow.service=backend"
+      - "com.telemetryflow.environment={{ tfo_environment }}"
+
+networks:
+  {{ tfo_platform_network_name }}:
+    external: true
+    name: {{ tfo_platform_network_name }}

@@ -1,0 +1,130 @@
+# Deploy Demo
+#
+# Mirrors the GitLab `deploy-demo` stage (TFO-PLATFORM-DEMO, AWS EC2 Rancher RKE2).
+# Three lanes, selected by the `mode` input:
+#   fresh  -> scripts/deploy-demo.sh                          (helm upgrade --install, data-safe)
+#   update -> scripts/update-demo.sh                          (data-safe helm upgrade, release must exist)
+#   reset  -> scripts/deploy-demo.sh --reset-clickhouse --yes (WIPES the ClickHouse PVC; MANUAL only)
+#
+# Scheduled runs always take the data-safe UPDATE lane; reset is never automatic.
+#
+# RUNNER: the demo cluster's API server is reached from on/near the RKE2 node. If
+# it is NOT publicly reachable, run on a self-hosted runner by setting the repo
+# variable DEMO_RUNNER (e.g. "self-hosted,tfo-demo"); otherwise it is ubuntu-latest.
+#
+# Required (Settings > Environments > demo, or repo secrets):
+#   KUBE_CONFIG_DEMO                             base64-encoded kubeconfig for the demo cluster
+#   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY    ECR pull token (refreshed every run)
+
+name: Deploy Demo
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Deploy lane"
+        type: choice
+        options: [fresh, update, reset]
+        default: fresh
+      extra_args:
+        description: "Extra helm args (optional), e.g. --set tfoBackend.image.tag=2.6.0"
+        type: string
+        default: ""
+  schedule:
+    # 02:00 WIB (19:00 UTC) daily — data-safe UPDATE refresh.
+    - cron: "0 19 * * *"
+
+concurrency:
+  group: deploy-demo            # one demo deploy at a time (GitLab resource_group: tfo-demo)
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  HELM_CHART: helm/telemetryflow
+  RELEASE_NAME: telemetryflow
+  NAMESPACE: observability
+  AWS_REGION: ap-southeast-1
+  ENSURE_CLICKHOUSE_S3_IAM: "false"   # S3 IAM managed outside CI
+
+jobs:
+  deploy:
+    name: Deploy to Demo
+    runs-on: ${{ vars.DEMO_RUNNER || 'ubuntu-latest' }}
+    environment:
+      name: demo
+      url: https://platform-demo.telemetryflow.id
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve deploy lane
+        id: lane
+        run: |
+          # Scheduled runs are always the data-safe UPDATE lane; reset is manual-only.
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            MODE="update"
+          else
+            MODE="${{ github.event.inputs.mode }}"
+          fi
+          if [ "$MODE" = "reset" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+            echo "::error::reset lane is manual-only (workflow_dispatch)"; exit 1
+          fi
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "==> demo lane: $MODE"
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: v1.31.0
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure kubeconfig
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "${{ secrets.KUBE_CONFIG_DEMO }}" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+          echo "==> Context: $(kubectl config current-context 2>/dev/null || echo unknown)"
+
+      - name: Precheck (lint + template)
+        run: |
+          kubectl cluster-info | head -1
+          helm lint "$HELM_CHART" -f "$HELM_CHART/values.yaml" -f helm/values/demo/tfo-demo.yaml || true
+          helm template "$RELEASE_NAME" "$HELM_CHART" --namespace "$NAMESPACE" \
+            -f "$HELM_CHART/values.yaml" -f helm/values/demo/tfo-demo.yaml > /dev/null
+          echo "==> demo precheck OK"
+
+      - name: Deploy (${{ steps.lane.outputs.mode }})
+        env:
+          DEPLOY_EXTRA_ARGS: ${{ github.event.inputs.extra_args }}
+        run: |
+          export ECR_PASSWORD="$(aws ecr get-login-password --region "$AWS_REGION")"
+          case "${{ steps.lane.outputs.mode }}" in
+            fresh)
+              ENSURE_CLICKHOUSE_S3_IAM=false bash scripts/deploy-demo.sh ${DEPLOY_EXTRA_ARGS:-} ;;
+            update)
+              bash scripts/update-demo.sh ${DEPLOY_EXTRA_ARGS:-} ;;
+            reset)
+              ENSURE_CLICKHOUSE_S3_IAM=false bash scripts/deploy-demo.sh --reset-clickhouse --yes ${DEPLOY_EXTRA_ARGS:-} ;;
+            *)
+              echo "::error::unknown mode '${{ steps.lane.outputs.mode }}'"; exit 1 ;;
+          esac
+
+      - name: Pod status
+        if: always()
+        run: kubectl get pods -n "$NAMESPACE"
+
+      - name: Cleanup kubeconfig
+        if: always()
+        run: rm -f "$HOME/.kube/config"

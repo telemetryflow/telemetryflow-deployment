@@ -1,0 +1,79 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:{{ tfo_collector_grpc_port }}
+        # Raised from gRPC default 4 MiB — the agent batches all registered series
+        # per cycle (≈14k metrics ≈ >4 MiB), which 4 MiB rejected (ResourceExhausted).
+        max_recv_msg_size_mib: 32
+{% if tfo_collector_otlp_grpc_tls_cert_file and tfo_collector_otlp_grpc_tls_key_file %}
+        # Secure :4317 — serve TLS so the secure-by-default agent (insecure:false)
+        # can verify the collector. Provision cert/key on the host first.
+        tls:
+          cert_file: {{ tfo_collector_otlp_grpc_tls_cert_file }}
+          key_file: {{ tfo_collector_otlp_grpc_tls_key_file }}
+{% endif %}
+      http:
+        endpoint: 0.0.0.0:{{ tfo_collector_http_port }}
+
+processors:
+  batch:
+    timeout: 5s
+    send_batch_size: 1024
+    send_batch_max_size: 2048
+  memory_limiter:
+    check_interval: 5s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+  resource:
+    attributes:
+      - key: environment
+        value: {{ tfo_environment }}
+        action: upsert
+      - key: region
+        value: {{ region }}
+        action: upsert
+      - key: cluster
+        value: {{ cluster }}
+        action: upsert
+      - key: datacenter
+        value: {{ datacenter }}
+        action: upsert
+      - key: provider
+        value: {{ provider }}
+        action: upsert
+
+exporters:
+  debug:
+    verbosity: basic
+  otlphttp:
+    endpoint: "{{ tfo_collector_backend_scheme | default('https') }}://{{ tfo_backend_container_ip }}:{{ tfo_backend_port }}"
+    tls:
+      # Secure-by-default: verify the backend's TLS cert. Override
+      # tfo_collector_backend_scheme: http + tfo_collector_backend_tls_insecure: true
+      # in group_vars only for a trusted plaintext east-west link behind a
+      # NetworkPolicy/mesh where the backend does not terminate TLS.
+      insecure: {{ (tfo_collector_backend_tls_insecure | default(false)) | string | lower }}
+    headers:
+      x-tfo-api-key-id: "{{ tfo_api_key_id }}"
+      x-tfo-api-key-secret: "{{ tfo_api_key_secret }}"
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [otlphttp]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [otlphttp]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [otlphttp]
+  extensions: [health_check]
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:{{ tfo_collector_health_check_port }}

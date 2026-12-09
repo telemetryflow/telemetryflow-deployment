@@ -1,0 +1,281 @@
+{{/*
+TelemetryFlow Platform — Environment ConfigMap + Secret
+Converted from docker-compose .env
+
+Split strategy:
+  ConfigMap (tfo-backend-config):   Non-sensitive configuration
+  Secret    (tfo-backend-secrets):  Passwords, tokens, encryption keys, API credentials
+
+This is referenced by:
+  - tfo-platform/deployment.yaml  → envFrom: configMapRef + secretRef
+  - init containers (migrations, seeds) → same envFrom pattern
+*/}}
+
+---
+# ==============================================================================
+# NON-SENSITIVE CONFIGURATION (ConfigMap)
+# Contains: service endpoints, feature flags, queue config, logging settings
+# ==============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tfo-backend-config
+  namespace: {{ include "telemetryflow.namespace" . }}
+  labels:
+    app.kubernetes.io/name: tfo-backend
+    app.kubernetes.io/component: backend
+    {{- include "telemetryflow.labels" . | nindent 4 }}
+data:
+  # ── Application ──────────────────────────────────────────────────────────────
+  NODE_ENV: {{ .Values.tfoBackend.env.NODE_ENV | default "production" | quote }}
+  PORT: {{ .Values.tfoBackend.ports.http | toString | quote }}
+  TZ: {{ .Values.global.timezone | default "UTC" | quote }}
+  CORS_ORIGIN: {{ .Values.tfoBackend.env.CORS_ORIGIN | default "*" | quote }}
+  RUM_INGESTION_ENABLED: {{ .Values.tfoBackend.env.RUM_INGESTION_ENABLED | default "false" | quote }}
+  FLARE_RETENTION_DAYS: {{ .Values.tfoBackend.env.FLARE_RETENTION_DAYS | default "30" | quote }}
+  FLARE_MAX_PER_ORG: {{ .Values.tfoBackend.env.FLARE_MAX_PER_ORG | default "100" | quote }}
+  FLARE_MAX_BYTES_PER_ORG: {{ .Values.tfoBackend.env.FLARE_MAX_BYTES_PER_ORG | default "0" | quote }}
+  FLARE_RETENTION_SCHEDULER_ENABLED: {{ .Values.tfoBackend.env.FLARE_RETENTION_SCHEDULER_ENABLED | default "true" | quote }}
+  FLARE_SCAN_SCHEDULER_ENABLED: {{ .Values.tfoBackend.env.FLARE_SCAN_SCHEDULER_ENABLED | default "true" | quote }}
+  LOG_LEVEL: {{ .Values.tfoBackend.env.LOG_LEVEL | default "info" | quote }}
+  LOGGER_TYPE: {{ .Values.tfoBackend.env.LOGGER_TYPE | default "winston" | quote }}
+  LOG_PRETTY_PRINT: "false"
+  LOG_FILE_ENABLED: "false"
+  LOG_FILE_DIRNAME: "logs"
+  LOG_FILE_FILENAME: "app-%DATE%.log"
+
+  # ── PostgreSQL ────────────────────────────────────────────────────────────────
+  POSTGRES_HOST: {{ .Values.tfoBackend.env.DATABASE_HOST | default "postgresql" | quote }}
+  POSTGRES_PORT: {{ .Values.tfoBackend.env.DATABASE_PORT | default "5432" | quote }}
+  POSTGRES_DB: {{ .Values.tfoBackend.env.DATABASE_NAME | default "telemetryflow_db" | quote }}
+  POSTGRES_USERNAME: {{ .Values.tfoBackend.env.DATABASE_USERNAME | default "postgres" | quote }}
+  DATABASE_HOST: {{ .Values.tfoBackend.env.DATABASE_HOST | default "postgresql" | quote }}
+  DATABASE_PORT: {{ .Values.tfoBackend.env.DATABASE_PORT | default "5432" | quote }}
+  DATABASE_NAME: {{ .Values.tfoBackend.env.DATABASE_NAME | default "telemetryflow_db" | quote }}
+  DATABASE_USERNAME: {{ .Values.tfoBackend.env.DATABASE_USERNAME | default "postgres" | quote }}
+  DATABASE_SSL: {{ .Values.tfoBackend.env.DATABASE_SSL | default "false" | quote }}
+  DATABASE_POOL_SIZE: {{ .Values.tfoBackend.env.DATABASE_POOL_SIZE | default "20" | quote }}
+  DATABASE_LOGGING: {{ .Values.tfoBackend.env.DATABASE_LOGGING | default "false" | quote }}
+  DB_LOGGING: {{ .Values.tfoBackend.env.DB_LOGGING | default "false" | quote }}
+
+  # ── ClickHouse ────────────────────────────────────────────────────────────────
+  CLICKHOUSE_HOST: {{ .Values.tfoBackend.env.CLICKHOUSE_HOST | default "clickhouse" | quote }}
+  CLICKHOUSE_PORT: {{ .Values.tfoBackend.env.CLICKHOUSE_PORT | default "8123" | quote }}
+  CLICKHOUSE_HTTP_PORT: {{ .Values.tfoBackend.env.CLICKHOUSE_HTTP_PORT | default "8123" | quote }}
+  CLICKHOUSE_NATIVE_PORT: {{ .Values.tfoBackend.env.CLICKHOUSE_NATIVE_PORT | default "9000" | quote }}
+  CLICKHOUSE_USER: {{ .Values.tfoBackend.env.CLICKHOUSE_USER | default "tfo_admin" | quote }}
+  CLICKHOUSE_DB: {{ .Values.clickhouse.database | default "telemetryflow_db" | quote }}
+  CLICKHOUSE_ROLLUP_TTL_DAYS: {{ .Values.tfoBackend.env.CLICKHOUSE_ROLLUP_TTL_DAYS | default "7" | quote }}
+  CLICKHOUSE_LOGS_ENABLED: {{ .Values.tfoBackend.env.CLICKHOUSE_LOGS_ENABLED | default "false" | quote }}
+  CLICKHOUSE_LOGS_TABLE: "logs"
+  CLICKHOUSE_LOGS_DEFAULT_ORG_ID: {{ .Values.tfoBackend.env.CLICKHOUSE_LOGS_DEFAULT_ORG_ID | default "TELEMETRIDATA" | quote }}
+  CLICKHOUSE_LOGS_SERVICE_NAME: {{ .Values.tfoBackend.env.CLICKHOUSE_LOGS_SERVICE_NAME | default "telemetryflow-platform" | quote }}
+  CLICKHOUSE_FLUSH_INTERVAL: {{ .Values.tfoBackend.env.CLICKHOUSE_FLUSH_INTERVAL | default "2000" | quote }}
+  CLICKHOUSE_BUFFER_LIMIT: {{ .Values.tfoBackend.env.CLICKHOUSE_BUFFER_LIMIT | default "100" | quote }}
+  # ClickHouse ingestion tuning (async_insert — see docs/wiki/08-operations/telemetry-ingestion-scaling.md)
+  CH_ASYNC_INSERT: {{ .Values.tfoBackend.env.CH_ASYNC_INSERT | default "1" | quote }}
+  CH_WAIT_FOR_ASYNC_INSERT: {{ .Values.tfoBackend.env.CH_WAIT_FOR_ASYNC_INSERT | default "1" | quote }}
+  CH_ASYNC_BUSY_TIMEOUT_MS: {{ .Values.tfoBackend.env.CH_ASYNC_BUSY_TIMEOUT_MS | default "1000" | quote }}
+  CH_ASYNC_MAX_DATA_SIZE: {{ .Values.tfoBackend.env.CH_ASYNC_MAX_DATA_SIZE | default "10000000" | quote }}
+
+  # ── Redis (Cache L2 + Session) ────────────────────────────────────────────────
+  # cache-redis uses allkeys-lru — safe to evict cache entries under pressure
+  REDIS_HOST: {{ .Values.tfoBackend.env.REDIS_HOST | default "cache-redis" | quote }}
+  REDIS_PORT: {{ .Values.tfoBackend.env.REDIS_PORT | default "6379" | quote }}
+  REDIS_DB: "0"
+  REDIS_SESSION_DB: "0"
+  REDIS_CACHE_DB: "0"
+  REDIS_MAX_MEMORY: {{ .Values.tfoBackend.env.REDIS_MAX_MEMORY | default "512mb" | quote }}
+
+  # ── BullMQ (dedicated queue-valkey, noeviction) ───────────────────────────────
+  # queue-valkey uses noeviction — job data must never be silently evicted
+  BULLMQ_REDIS_HOST: {{ .Values.tfoBackend.env.BULLMQ_REDIS_HOST | default "queue-valkey" | quote }}
+  BULLMQ_REDIS_PORT: "6379"
+  BULLMQ_REDIS_DB: {{ .Values.tfoBackend.env.BULLMQ_REDIS_DB | default "0" | quote }}
+  ENABLE_BULLMQ: "true"
+  QUEUE_ENABLED: "true"
+  QUEUE_OTLP_CONCURRENCY: {{ .Values.tfoBackend.env.QUEUE_OTLP_CONCURRENCY | default "10" | quote }}
+  QUEUE_DLQ_ENABLED: {{ .Values.tfoBackend.env.QUEUE_DLQ_ENABLED | default "true" | quote }}
+  # Memory backstops for queue-valkey (noeviction) — bound the dead-letter and
+  # telemetry-waiting backlogs so a failure burst can't fill the instance and
+  # OOM-reject all enqueues. Defaults suit a ~1 GiB instance (~0.4-0.8 MB/job);
+  # per-env overlays raise/lower these to match QUEUE_VALKEY_MAX_MEMORY.
+  QUEUE_DLQ_MAX_JOBS: {{ .Values.tfoBackend.env.QUEUE_DLQ_MAX_JOBS | default "500" | quote }}
+  QUEUE_TELEMETRY_MAX_WAITING: {{ .Values.tfoBackend.env.QUEUE_TELEMETRY_MAX_WAITING | default "800" | quote }}
+  QUEUE_EVENTS_CONCURRENCY: {{ .Values.tfoBackend.env.QUEUE_EVENTS_CONCURRENCY | default "5" | quote }}
+  QUEUE_TELEMETRY_CONCURRENCY: {{ .Values.tfoBackend.env.QUEUE_TELEMETRY_CONCURRENCY | default "10" | quote }}
+  QUEUE_ALERTS_CONCURRENCY: {{ .Values.tfoBackend.env.QUEUE_ALERTS_CONCURRENCY | default "5" | quote }}
+  QUEUE_NOTIFICATIONS_CONCURRENCY: {{ .Values.tfoBackend.env.QUEUE_NOTIFICATIONS_CONCURRENCY | default "3" | quote }}
+  QUEUE_AGGREGATION_CONCURRENCY: {{ .Values.tfoBackend.env.QUEUE_AGGREGATION_CONCURRENCY | default "3" | quote }}
+  QUEUE_CLEANUP_CONCURRENCY: {{ .Values.tfoBackend.env.QUEUE_CLEANUP_CONCURRENCY | default "2" | quote }}
+  QUEUE_MAX_ATTEMPTS: {{ .Values.tfoBackend.env.QUEUE_MAX_ATTEMPTS | default "3" | quote }}
+  QUEUE_BACKOFF_DELAY: {{ .Values.tfoBackend.env.QUEUE_BACKOFF_DELAY | default "1000" | quote }}
+  QUEUE_KEEP_COMPLETED: {{ .Values.tfoBackend.env.QUEUE_KEEP_COMPLETED | default "100" | quote }}
+  QUEUE_KEEP_FAILED: {{ .Values.tfoBackend.env.QUEUE_KEEP_FAILED | default "500" | quote }}
+  QUEUE_COMPLETED_AGE: {{ .Values.tfoBackend.env.QUEUE_COMPLETED_AGE | default "3600" | quote }}
+  QUEUE_FAILED_AGE: {{ .Values.tfoBackend.env.QUEUE_FAILED_AGE | default "86400" | quote }}
+
+  # ── NATS ──────────────────────────────────────────────────────────────────────
+  NATS_URL: {{ .Values.tfoBackend.env.NATS_URL | default "nats://nats:4222" | quote }}
+  NATS_CLUSTER_ID: {{ .Values.tfoBackend.env.NATS_CLUSTER_ID | default "telemetryflow-cluster" | quote }}
+
+  # ── JWT / Session ─────────────────────────────────────────────────────────────
+  JWT_ACCESS_EXPIRY: {{ .Values.tfoBackend.env.JWT_ACCESS_EXPIRY | default "24h" | quote }}
+  JWT_REFRESH_EXPIRY: {{ .Values.tfoBackend.env.JWT_REFRESH_EXPIRY | default "30d" | quote }}
+
+  # ── OpenTelemetry ─────────────────────────────────────────────────────────────
+  # Overlay-driven so per-env values (e.g. demo) win in the winning env ConfigMap;
+  # defaults preserve prior hardcoded behaviour when an overlay leaves them unset.
+  OTEL_ENABLED: {{ .Values.tfoBackend.env.OTEL_ENABLED | default "true" | quote }}
+  OTEL_SERVICE_NAME: {{ .Values.tfoBackend.env.OTEL_SERVICE_NAME | default "tfo-backend" | quote }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.tfoBackend.env.OTEL_EXPORTER_OTLP_ENDPOINT | default "http://tfo-collector:4318" | quote }}
+  OTEL_COLLECTOR_ENDPOINT: {{ .Values.tfoBackend.env.OTEL_COLLECTOR_ENDPOINT | default "http://tfo-collector:4318" | quote }}
+  OTEL_LOGS_ENABLED: {{ .Values.tfoBackend.env.OTEL_LOGS_ENABLED | default "true" | quote }}
+  OTLP_GRPC_ENDPOINT: "0.0.0.0:4317"
+  OTLP_HTTP_ENDPOINT: "0.0.0.0:4318"
+  # Native OTLP/gRPC ingestion receiver (backend). Secure-by-default: TLS on,
+  # insecure off. Agents/collectors push over gRPC+TLS with the SAME API key.
+  # When tfoBackend.otlpGrpcTls.secretName is set the chart mounts the cert/key
+  # at the paths below (see tfo-platform/deployment.yaml).
+  OTLP_GRPC_ENABLED: {{ .Values.tfoBackend.env.OTLP_GRPC_ENABLED | default "true" | quote }}
+  OTLP_GRPC_PORT: {{ .Values.tfoBackend.env.OTLP_GRPC_PORT | default "4317" | quote }}
+  OTLP_GRPC_HOST: {{ .Values.tfoBackend.env.OTLP_GRPC_HOST | default "0.0.0.0" | quote }}
+  OTLP_GRPC_TLS_CERT: {{ .Values.tfoBackend.env.OTLP_GRPC_TLS_CERT | default "/etc/tfo/tls/otlp-grpc.crt" | quote }}
+  OTLP_GRPC_TLS_KEY: {{ .Values.tfoBackend.env.OTLP_GRPC_TLS_KEY | default "/etc/tfo/tls/otlp-grpc.key" | quote }}
+  OTLP_GRPC_INSECURE: {{ .Values.tfoBackend.env.OTLP_GRPC_INSECURE | default "false" | quote }}
+
+  # ── Cache ──────────────────────────────────────────────────────────────────────
+  CACHE_ENABLED: "true"
+  CACHE_L1_ENABLED: "true"
+  CACHE_L1_TTL: "60"
+  CACHE_L1_MAX_SIZE: {{ .Values.tfoBackend.env.CACHE_L1_MAX_SIZE | default "5000" | quote }}
+  CACHE_L2_ENABLED: "true"
+  CACHE_L2_TTL: {{ .Values.tfoBackend.env.CACHE_L2_TTL | default "3600" | quote }}
+  CACHE_KEY_PREFIX: "tf:cache:"
+
+  # ── Secrets Provider ────────────────────────────────────────────────────────────
+  # SecretsService backend: "env" (default) or "aws-ssm" (AWS SSM Parameter Store).
+  SECRETS_PROVIDER: {{ .Values.tfoBackend.env.SECRETS_PROVIDER | default "env" | quote }}
+  {{- if .Values.tfoBackend.env.SECRETS_SSM_PREFIX }}
+  SECRETS_SSM_PREFIX: {{ .Values.tfoBackend.env.SECRETS_SSM_PREFIX | quote }}
+  {{- end }}
+
+  # ── Data Limits ───────────────────────────────────────────────────────────────
+  # Hard limit: absolute max rows per fetch (overrides TELEMETRYFLOW_LIMIT_DATA)
+  TELEMETRYFLOW_LIMIT_DATA_MAX: {{ .Values.tfoBackend.env.TELEMETRYFLOW_LIMIT_DATA_MAX | default "100000" | quote }}
+
+  # ── Telemetry Data Config ──────────────────────────────────────────────────────
+  TELEMETRY_METRICS_RETENTION_DAYS: {{ .Values.tfoBackend.env.TELEMETRY_METRICS_RETENTION_DAYS | default "90" | quote }}
+  TELEMETRY_LOGS_RETENTION_DAYS: {{ .Values.tfoBackend.env.TELEMETRY_LOGS_RETENTION_DAYS | default "30" | quote }}
+  TELEMETRY_TRACES_RETENTION_DAYS: {{ .Values.tfoBackend.env.TELEMETRY_TRACES_RETENTION_DAYS | default "14" | quote }}
+  # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
+  RETENTION_ARCHIVE_ALLOWED_BUCKETS: {{ .Values.tfoBackend.env.RETENTION_ARCHIVE_ALLOWED_BUCKETS | default "" | quote }}
+  TELEMETRY_AGGREGATION_ENABLED: "true"
+  TELEMETRY_AGGREGATION_INTERVALS: "1m,5m,15m,1h,1d"
+  TELEMETRY_BATCH_SIZE: {{ .Values.tfoBackend.env.TELEMETRY_BATCH_SIZE | default "1000" | quote }}
+  TELEMETRY_FLUSH_INTERVAL: {{ .Values.tfoBackend.env.TELEMETRY_FLUSH_INTERVAL | default "5000" | quote }}
+  TELEMETRY_REALTIME_TYPES: {{ .Values.tfoBackend.env.TELEMETRY_REALTIME_TYPES | default "metrics,logs,traces" | quote }}
+
+  # ── Agent Config ───────────────────────────────────────────────────────────────
+  AGENT_HEARTBEAT_INTERVAL: {{ .Values.tfoBackend.env.AGENT_HEARTBEAT_INTERVAL | default "60" | quote }}
+  AGENT_INACTIVE_THRESHOLD: {{ .Values.tfoBackend.env.AGENT_INACTIVE_THRESHOLD | default "15" | quote }}
+  AGENT_CLEANUP_DAYS: {{ .Values.tfoBackend.env.AGENT_CLEANUP_DAYS | default "30" | quote }}
+
+  # ── Rate Limiting ─────────────────────────────────────────────────────────────
+  THROTTLE_TTL: "60000"
+  THROTTLE_LIMIT: {{ .Values.tfoBackend.env.THROTTLE_LIMIT | default "100" | quote }}
+  THROTTLE_INGESTION_TTL: "60000"
+  THROTTLE_INGESTION_LIMIT: {{ .Values.tfoBackend.env.THROTTLE_INGESTION_LIMIT | default "1000" | quote }}
+
+  # ── SMTP (disabled by default in K8s) ─────────────────────────────────────────
+  SMTP_ENABLED: {{ .Values.tfoBackend.env.SMTP_ENABLED | default "false" | quote }}
+  SMTP_HOST: {{ .Values.tfoBackend.env.SMTP_HOST | default "localhost" | quote }}
+  SMTP_PORT: {{ .Values.tfoBackend.env.SMTP_PORT | default "1025" | quote }}
+  SMTP_SECURE: {{ .Values.tfoBackend.env.SMTP_SECURE | default "false" | quote }}
+  SMTP_FROM: {{ .Values.tfoBackend.env.SMTP_FROM | default "TelemetryFlow <noreply@telemetryflow.id>" | quote }}
+
+  # ── Kubernetes Identity ────────────────────────────────────────────────────────
+  CLUSTER_NAME: {{ .Values.global.clusterName | default "tfo-rke2" | quote }}
+  K8S_NAMESPACE: {{ include "telemetryflow.namespace" . | quote }}
+  SERVICE_NAMESPACE: {{ include "telemetryflow.namespace" . | quote }}
+  SERVICE_VERSION: {{ .Chart.AppVersion | quote }}
+
+  # ── SSO Providers ─────────────────────────────────────────────────────────────
+  TELEMETRYFLOW_SSO_GOOGLE: {{ .Values.tfoBackend.env.TELEMETRYFLOW_SSO_GOOGLE | default "false" | quote }}
+  TELEMETRYFLOW_SSO_MICROSOFT: {{ .Values.tfoBackend.env.TELEMETRYFLOW_SSO_MICROSOFT | default "false" | quote }}
+  TELEMETRYFLOW_SSO_APPLE: {{ .Values.tfoBackend.env.TELEMETRYFLOW_SSO_APPLE | default "false" | quote }}
+  TELEMETRYFLOW_SSO_SLACK: {{ .Values.tfoBackend.env.TELEMETRYFLOW_SSO_SLACK | default "false" | quote }}
+  TELEMETRYFLOW_SSO_COGNITO: {{ .Values.tfoBackend.env.TELEMETRYFLOW_SSO_COGNITO | default "false" | quote }}
+  TELEMETRYFLOW_SSO_GITHUB: {{ .Values.tfoBackend.env.TELEMETRYFLOW_SSO_GITHUB | default "false" | quote }}
+  TELEMETRYFLOW_SSO_AUTH0: {{ .Values.tfoBackend.env.TELEMETRYFLOW_SSO_AUTH0 | default "false" | quote }}
+
+  # ── Auth0 SSO (requires TELEMETRYFLOW_SSO_AUTH0=true) ─────────────────────────
+  AUTH0_DOMAIN: {{ .Values.tfoBackend.env.AUTH0_DOMAIN | default "your-tenant.auth0.com" | quote }}
+  AUTH0_CLIENT_ID: {{ .Values.tfoBackend.env.AUTH0_CLIENT_ID | default "" | quote }}
+  AUTH0_AUDIENCE: {{ .Values.tfoBackend.env.AUTH0_AUDIENCE | default "" | quote }}
+  AUTH0_CALLBACK_URL: {{ .Values.tfoBackend.env.AUTH0_CALLBACK_URL | default "" | quote }}
+
+  # ── Default Telemetry Context ──────────────────────────────────────────────────
+  DEFAULT_REGION_CODE: "APS3"
+  DEFAULT_WORKSPACE_CODE: {{ .Values.tfoBackend.env.DEFAULT_WORKSPACE_CODE | default "TELEMETRYFLOW-POC" | quote }}
+  DEFAULT_TENANT_CODE: {{ .Values.tfoBackend.env.DEFAULT_TENANT_CODE | default "TELEMETRIDATA" | quote }}
+
+  # ── Default QAN Monitoring ─────────────────────────────────────────────────────
+  # Backend reads the PLURAL name (ConnectionTester.service.ts); the old singular
+  # literal was dead config. Wire from values so the base default is correct.
+  DB_MONITORING_ALLOW_INTERNAL_HOSTS: {{ .Values.tfoBackend.env.DB_MONITORING_ALLOW_INTERNAL_HOSTS | default "true" | quote }}
+  # Allowlist of internal DB hosts for connection-tests; preferred over legacy
+  # DB_MONITORING_ALLOW_INTERNAL_HOSTS; metadata IPs always blocked.
+  DB_MONITORING_ALLOWED_INTERNAL_HOSTS: {{ .Values.tfoBackend.env.DB_MONITORING_ALLOWED_INTERNAL_HOSTS | default "" | quote }}
+  # optional per-org anomaly-detection-rule cap (scheduler DoS guard); unset = 100.
+  AI_INTEL_MAX_DETECTION_RULES_PER_ORG: {{ .Values.tfoBackend.env.AI_INTEL_MAX_DETECTION_RULES_PER_ORG | default "" | quote }}
+  # Max QAN query-example rows per fingerprint in the detail drawer.
+  # Backend clamps to [1, 200]; default here is 50. Override per env via
+  # tfoBackend.env.QAN_EXAMPLE_LIMIT.
+  QAN_EXAMPLE_LIMIT: {{ .Values.tfoBackend.env.QAN_EXAMPLE_LIMIT | default "50" | quote }}
+
+{{- /*
+  tfo-viz env vars are rendered inline in tfo-viz/deployment.yaml
+  via values.tfoViz.env, producing the tfo-viz-env ConfigMap.
+  No separate ConfigMap needed here.
+*/}}
+  # ── Backend endpoint / OTEL health (in-cluster) ─────────────────────────────
+  TELEMETRYFLOW_BACKEND_ENDPOINT: "http://tfo-backend.observability.svc.cluster.local:3100/api/v2"
+  OTEL_COLLECTOR_HEALTH_URL: "http://tfo-collector.observability.svc.cluster.local:13133/"
+
+  # ── Valkey memory ceilings (mirror cache/queue config.maxmemory) ────────────
+  # Informational mirrors of the valkey servers' maxmemory (the real ceiling is
+  # set on the statefulsets via cacheValkey/queueValkey config). Wired from values
+  # so they track the per-env overlay instead of a stale hardcoded 1gb.
+  VALKEY_MAX_MEMORY: {{ .Values.tfoBackend.env.VALKEY_MAX_MEMORY | default "1gb" | quote }}
+  QUEUE_VALKEY_MAX_MEMORY: {{ .Values.tfoBackend.env.QUEUE_VALKEY_MAX_MEMORY | default "1gb" | quote }}
+
+  # ── Queue rate limits (jobs/sec) ────────────────────────────────────────────
+  QUEUE_OTLP_RATE_LIMIT: {{ .Values.tfoBackend.env.QUEUE_OTLP_RATE_LIMIT | default "1000" | quote }}
+  QUEUE_ALERT_RATE_LIMIT: {{ .Values.tfoBackend.env.QUEUE_ALERT_RATE_LIMIT | default "100" | quote }}
+  QUEUE_AGGREGATION_RATE_LIMIT: {{ .Values.tfoBackend.env.QUEUE_AGGREGATION_RATE_LIMIT | default "500" | quote }}
+
+  # ── ClickHouse insert tuning ────────────────────────────────────────────────
+  CLICKHOUSE_CONFIG_PROFILE: "default"
+  CH_INSERT_BATCH_ROWS: {{ .Values.tfoBackend.env.CH_INSERT_BATCH_ROWS | default "1000" | quote }}
+  CH_INSERT_FLUSH_MS: {{ .Values.tfoBackend.env.CH_INSERT_FLUSH_MS | default "1000" | quote }}
+
+  # ── Log file rotation (winston-daily-rotate-file) ───────────────────────────
+  LOG_COLORIZE: "false"
+  LOG_FILE_DATE_PATTERN: "YYYY-MM-DD"
+  LOG_FILE_ZIPPED: "true"
+  LOG_FILE_MAX_SIZE: "20m"
+  LOG_FILE_MAX_FILES: "14d"
+  LOG_FILE_JSON: "false"
+
+  # ── Fluent Bit direct shipping (off in k8s — tfo-agent handles logs) ────────
+  FLUENTBIT_ENABLED: "false"
+  FLUENTBIT_HOST: "127.0.0.1"
+  FLUENTBIT_PORT: "2020"
+  FLUENTBIT_TAG: "tfo.logs"
+  FLUENTBIT_RECONNECT_INTERVAL: "5"
+  FLUENTBIT_REQUIRE_ACK: "false"
+  FLUENTBIT_TIMEOUT: "3"
+
+  # ── reCAPTCHA ────────────────────────────────────────────────────────────────
+  RECAPTCHA_MIN_SCORE: "0.5"

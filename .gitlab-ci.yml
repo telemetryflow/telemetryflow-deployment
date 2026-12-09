@@ -1,0 +1,414 @@
+# =============================================================================
+# TelemetryFlow (TFO) Deployment — GitLab CI/CD
+#
+# Chart     : helm/telemetryflow      Release: telemetryflow   Namespace: observability
+# Deploy    : scripts/deploy-<env>.sh (helm upgrade --install) + scripts/update-<env>.sh
+#
+# TARGET DEMO : AWS EC2 Rancher RKE2 — TFO-PLATFORM-DEMO
+#   kubeconfig context "default", API https://127.0.0.1:6443
+#   -> the DEMO runner runs ON / near the RKE2 node (localhost API server).
+#   The default kubeconfig is read from the repo file k8s-context/tfo-platform-demo,
+#   and can be overridden with the CI var KUBECONFIG_DEMO.
+#
+# -----------------------------------------------------------------------------
+# DEMO PIPELINE (deploy-demo stage) — ONE precheck, THREE lanes:
+#
+#   demo:precheck (auto)
+#        ├─▶ demo:deploy   — FRESH  : helm upgrade --install (deploy-demo.sh),
+#        │                            data-safe, no downtime. (DEPLOY_MODE=fresh, default)
+#        ├─▶ demo:update   — UPDATE : data-safe helm upgrade (update-demo.sh),
+#        │                            release MUST already exist. (DEPLOY_MODE=update)
+#        └─▶ demo:reset    — RESET  : deploy-demo.sh --reset-clickhouse --yes,
+#                                     WIPE the ClickHouse PVC. MANUAL only, never automatic.
+#
+# USAGE:
+#   Push to main          : demo:precheck auto; demo:deploy / demo:update / demo:reset
+#                           appear as manual buttons ▶ (pick one).
+#   Run pipeline / Schedule (web): automatic per DEPLOY_MODE —
+#                           fresh (default) -> demo:deploy, update -> demo:update.
+#                           reset is NEVER automatic (always manual).
+#
+# -----------------------------------------------------------------------------
+# CI/CD Variables (Settings -> CI/CD -> Variables; mark Protected + Masked):
+#   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY  — deploy credentials (ECR pull token
+#       refreshed on every deploy; ClickHouse S3 IAM is managed outside CI).
+#   AWS_REGION            — default ap-southeast-1.
+#   KUBECONFIG_DEMO       — (optional) DEMO kubeconfig (File-type OR base64 string).
+#                           If empty -> fallback to repo file k8s-context/tfo-platform-demo.
+#   KUBECONFIG_STAGING    — STAGING kubeconfig (File-type or base64). REQUIRED for staging.
+#   KUBECONFIG_PRODUCTION — PRODUCTION kubeconfig (File-type or base64). REQUIRED for prod.
+#   DEPLOY_MODE           — "fresh" (default) | "update" | "reset" (for Run pipeline/schedule).
+#   DEPLOY_EXTRA_ARGS     — (optional) extra helm arguments, e.g.: --set tfoBackend.image.tag=2.6.0
+#
+# SCHEDULE (Build -> Pipeline schedules): Cron e.g. 0 19 * * * (02:00 WIB), target main,
+#   Variables: DEPLOY_MODE=update (data-safe) recommended for a daily refresh.
+#
+# Notes:
+#   - resource_group per environment prevents two deploys running concurrently on the same cluster.
+#   - Demo is deployed via upgrade --install (idempotent, data-safe); only the reset lane is
+#     destructive. The one-time ClickHouse S3 IAM setup is skipped in CI (ENSURE_CLICKHOUSE_S3_IAM=false).
+# =============================================================================
+
+stages:
+  - validate
+  - security
+  - build
+  - deploy-demo
+  - deploy-staging
+  - deploy-production
+
+variables:
+  RELEASE: "telemetryflow"
+  NAMESPACE: "observability"
+  HELM_CHART: "helm/telemetryflow"
+  AWS_REGION: "ap-southeast-1"
+  # Docker Hub login for image builds (avoids anonymous pull rate limits on base
+  # and buildx/binfmt images). Username is not secret; the token is the masked +
+  # protected CI/CD variable DOCKERHUB_TOKEN (Settings > CI/CD > Variables).
+  DOCKERHUB_USERNAME: "telemetryflowid"
+  DEPLOY_MODE: "fresh"                      # fresh | update | reset
+  ENSURE_CLICKHOUSE_S3_IAM: "false"         # S3 IAM managed outside CI
+  KUBECONFIG: "/root/.kube/config"
+  DEMO_KUBECONFIG_FILE: "k8s-context/tfo-platform-demo"
+  # Tool versions (validate/build)
+  HELM_VERSION: "v3.16.3"
+  KUBECTL_VERSION: "v1.31.0"
+  GO_VERSION: "1.26"
+
+# =============================================================================
+# Deploy template: helm + kubectl (dtzar) + aws-cli + bash, writes the kubeconfig.
+# Deploy jobs set KUBE_SRC (kubeconfig source) and optionally KUBE_SRC_FALLBACK.
+# =============================================================================
+.deploy-tools: &deploy-tools
+  image: dtzar/helm-kubectl:4.2.3
+  before_script:
+    - apk add --no-cache aws-cli bash curl >/dev/null 2>&1 || true
+    - |
+      set -eu
+      SRC="${KUBE_SRC:-}"
+      [ -z "$SRC" ] && SRC="${KUBE_SRC_FALLBACK:-}"
+      if [ -z "$SRC" ]; then
+        echo "ERROR: kubeconfig not available — set CI var KUBECONFIG_* or provide a repo file."
+        exit 1
+      fi
+      mkdir -p "$(dirname "$KUBECONFIG")"
+      if [ -f "$SRC" ]; then
+        cp "$SRC" "$KUBECONFIG"
+      elif printf '%s' "$SRC" | head -c 32 | grep -q 'apiVersion'; then
+        printf '%s' "$SRC" > "$KUBECONFIG"
+      else
+        printf '%s' "$SRC" | base64 -d > "$KUBECONFIG"
+      fi
+      chmod 600 "$KUBECONFIG"
+    - 'echo "==> Context: $(kubectl config current-context 2>/dev/null || echo unknown)"'
+
+# =============================================================================
+# 1. VALIDATE
+# =============================================================================
+helm-lint:
+  stage: validate
+  image:
+    name: alpine/helm:3.16.3
+    entrypoint: [""]
+  script:
+    - helm lint "${HELM_CHART}" --strict
+    - for ENV in demo staging production; do
+        echo "==> helm template ${ENV}";
+        helm template "${RELEASE}" "${HELM_CHART}" --namespace "${NAMESPACE}"
+          -f "${HELM_CHART}/values.yaml"
+          -f "helm/values/${ENV}/tfo-${ENV}.yaml" > /dev/null;
+      done
+    - echo "==> helm-lint OK"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
+    - if: '$CI_COMMIT_TAG =~ /^v/'
+
+go-test:
+  stage: validate
+  image: golang:${GO_VERSION}
+  cache:
+    key: go-mod-${CI_COMMIT_REF_SLUG}
+    paths:
+      - operator/bin/
+    policy: pull-push
+  before_script:
+    - cd operator
+  script:
+    - go vet ./...
+    - make test
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
+    - changes:
+        - operator/**/*
+
+validate-compose:
+  stage: validate
+  image: docker:24
+  services:
+    - docker:24-dind
+  script:
+    - docker compose -f docker-compose.yml config --quiet
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
+    - changes:
+        - docker-compose.yml
+        - docker-compose/**/*
+
+ansible-lint:
+  stage: validate
+  image: registry.gitlab.com/pipeline-components/ansible-lint:latest
+  script:
+    # Run inside each tree so ansible-lint discovers that tree's .ansible-lint
+    # (skip_list/exclude_paths); running from the repo root ignored them.
+    - (cd ansible && ansible-lint .)
+    - (cd ansible-k8s && ansible-lint .)
+  rules:
+    - if: '$CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
+    - changes:
+        - ansible/**/*
+        - ansible-k8s/**/*
+
+# =============================================================================
+# 2. SECURITY
+# =============================================================================
+security-scan:
+  stage: security
+  image: zricethezav/gitleaks:latest
+  script:
+    - gitleaks detect --source . --verbose --redact
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop"'
+    - if: '$CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
+
+# =============================================================================
+# 3. BUILD (only on tag vX.Y.Z)
+# =============================================================================
+helm-package:
+  stage: build
+  image:
+    name: alpine/helm:3.16.3
+    entrypoint: [""]
+  needs: []
+  script:
+    - mkdir -p dist
+    # Chart version AND appVersion come from each chart's Chart.yaml (single source
+    # of truth: version == appVersion == app release — umbrella 2.6.0, tfo-agent
+    # 1.3.8, tfo-collector 1.4.0). One consistent convention, no tag-derived override.
+    - for c in "${HELM_CHART}" helm/tfo-agent helm/tfo-collector; do helm lint "$c" --strict; helm package "$c" --destination ./dist; done
+    # 1) GitLab's own OCI registry (internal). Needs an authenticated session;
+    #    without a login helm requests an anonymous token and the push 403s.
+    - helm registry login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" -p "${CI_REGISTRY_PASSWORD}"
+    - for tgz in ./dist/*.tgz; do helm push "$tgz" "oci://${CI_REGISTRY_IMAGE}/charts"; done
+    # 2) Docker Hub (global, OCI) under the telemetryflowid namespace — same creds
+    #    as the operator image push. Skipped automatically if DOCKERHUB_TOKEN is unset.
+    - |
+      if [ -n "${DOCKERHUB_TOKEN}" ]; then
+        echo "${DOCKERHUB_TOKEN}" | helm registry login registry-1.docker.io -u "${DOCKERHUB_USERNAME:-telemetryflowid}" --password-stdin
+        for tgz in ./dist/*.tgz; do helm push "$tgz" "oci://registry-1.docker.io/telemetryflow"; done
+      else
+        echo "DOCKERHUB_TOKEN not set — skipping Docker Hub chart publish."
+      fi
+  artifacts:
+    paths:
+      - dist/
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v/'
+
+operator-build:
+  stage: build
+  image: docker:24
+  services:
+    - docker:24-dind
+  needs: []
+  before_script:
+    # Authenticate to Docker Hub (when the token is configured) so base-image and
+    # buildx/binfmt pulls avoid anonymous rate limits. The token lives only in the
+    # masked CI/CD variable DOCKERHUB_TOKEN, never in the repo.
+    - if [ -n "$DOCKERHUB_TOKEN" ]; then echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin; fi
+    - echo "${CI_REGISTRY_PASSWORD}" | docker login -u "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
+    # Multi-platform build needs a docker-container builder + QEMU emulators;
+    # the default "docker" driver cannot build linux/amd64,linux/arm64.
+    - docker run --privileged --rm tonistiigi/binfmt --install all
+    - docker buildx create --use --name tfo-builder --driver docker-container
+    - docker buildx inspect --bootstrap
+  script:
+    - |
+      docker buildx build \
+        --platform linux/amd64,linux/arm64 \
+        --tag "${CI_REGISTRY_IMAGE}/telemetryflow-operator:${CI_COMMIT_TAG}" \
+        --tag "${CI_REGISTRY_IMAGE}/telemetryflow-operator:latest" \
+        --push \
+        ./operator
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v/'
+
+# =============================================================================
+# 4. DEPLOY — DEMO (AWS EC2 Rancher RKE2, TFO-PLATFORM-DEMO)
+# =============================================================================
+demo:precheck:
+  stage: deploy-demo
+  <<: *deploy-tools
+  resource_group: tfo-demo
+  variables:
+    KUBE_SRC: "$KUBECONFIG_DEMO"
+    KUBE_SRC_FALLBACK: "$DEMO_KUBECONFIG_FILE"
+  script:
+    - kubectl cluster-info | head -1
+    - helm lint "${HELM_CHART}" -f "${HELM_CHART}/values.yaml" -f helm/values/demo/tfo-demo.yaml || true
+    - helm template "${RELEASE}" "${HELM_CHART}" --namespace "${NAMESPACE}"
+        -f "${HELM_CHART}/values.yaml" -f helm/values/demo/tfo-demo.yaml > /dev/null
+    - echo "==> demo:precheck OK"
+  environment:
+    name: tfo-demo
+    action: prepare
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"'
+      when: on_success
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: on_success
+
+# ── Lane FRESH: helm upgrade --install (data-safe, no downtime) ──────────────
+demo:deploy:
+  stage: deploy-demo
+  <<: *deploy-tools
+  resource_group: tfo-demo
+  needs:
+    - job: demo:precheck
+      optional: true
+  variables:
+    KUBE_SRC: "$KUBECONFIG_DEMO"
+    KUBE_SRC_FALLBACK: "$DEMO_KUBECONFIG_FILE"
+    ENSURE_CLICKHOUSE_S3_IAM: "false"
+  script:
+    - export ECR_PASSWORD="$(aws ecr get-login-password --region "${AWS_REGION}")"
+    - ENSURE_CLICKHOUSE_S3_IAM=false bash scripts/deploy-demo.sh ${DEPLOY_EXTRA_ARGS:-}
+    - kubectl get pods -n "${NAMESPACE}"
+  environment:
+    name: tfo-demo
+    url: https://platform-demo.telemetryflow.id
+  rules:
+    # Run pipeline / schedule: only for fresh mode (default)
+    - if: '($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web") && ($DEPLOY_MODE == "update" || $DEPLOY_MODE == "reset")'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"'
+      when: on_success
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: true
+
+# ── Lane UPDATE: data-safe helm upgrade (release must exist) ─────────────────
+demo:update:
+  stage: deploy-demo
+  <<: *deploy-tools
+  resource_group: tfo-demo
+  needs:
+    - job: demo:precheck
+      optional: true
+  variables:
+    KUBE_SRC: "$KUBECONFIG_DEMO"
+    KUBE_SRC_FALLBACK: "$DEMO_KUBECONFIG_FILE"
+  script:
+    - export ECR_PASSWORD="$(aws ecr get-login-password --region "${AWS_REGION}")"
+    - bash scripts/update-demo.sh ${DEPLOY_EXTRA_ARGS:-}
+    - kubectl get pods -n "${NAMESPACE}"
+  environment:
+    name: tfo-demo
+    url: https://platform-demo.telemetryflow.id
+  rules:
+    - if: '($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web") && $DEPLOY_MODE == "update"'
+      when: on_success
+    - if: '$CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: true
+
+# ── Lane RESET: WIPE the ClickHouse PVC then fresh install (MANUAL only) ──────
+demo:reset:
+  stage: deploy-demo
+  <<: *deploy-tools
+  resource_group: tfo-demo
+  needs:
+    - job: demo:precheck
+      optional: true
+  variables:
+    KUBE_SRC: "$KUBECONFIG_DEMO"
+    KUBE_SRC_FALLBACK: "$DEMO_KUBECONFIG_FILE"
+    ENSURE_CLICKHOUSE_S3_IAM: "false"
+  script:
+    - export ECR_PASSWORD="$(aws ecr get-login-password --region "${AWS_REGION}")"
+    - ENSURE_CLICKHOUSE_S3_IAM=false bash scripts/deploy-demo.sh --reset-clickhouse --yes ${DEPLOY_EXTRA_ARGS:-}
+    - kubectl get pods -n "${NAMESPACE}"
+  environment:
+    name: tfo-demo
+    url: https://platform-demo.telemetryflow.id
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "web" || $CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: true
+
+# =============================================================================
+# 5. DEPLOY — STAGING (platform-staging.telemetryflow.id)
+# =============================================================================
+deploy-staging:
+  stage: deploy-staging
+  <<: *deploy-tools
+  resource_group: tfo-staging
+  needs:
+    - job: helm-lint
+      optional: true
+    - job: go-test
+      optional: true
+  variables:
+    KUBE_SRC: "$KUBECONFIG_STAGING"
+    ENSURE_CLICKHOUSE_S3_IAM: "false"
+  script:
+    - export ECR_PASSWORD="$(aws ecr get-login-password --region "${AWS_REGION}")"
+    - ENSURE_CLICKHOUSE_S3_IAM=false bash scripts/deploy-staging.sh ${DEPLOY_EXTRA_ARGS:-}
+    - kubectl get pods -n "${NAMESPACE}" -l app.kubernetes.io/instance="${RELEASE}"
+  environment:
+    name: staging
+    url: https://platform-staging.telemetryflow.id
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop"'
+      when: manual
+      allow_failure: true
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+      when: manual
+      allow_failure: true
+
+# =============================================================================
+# 6. DEPLOY — PRODUCTION (platform.telemetryflow.id)
+#   deploy-production.sh verifies the required secrets before helm upgrade.
+# =============================================================================
+deploy-production:
+  stage: deploy-production
+  <<: *deploy-tools
+  resource_group: tfo-production
+  needs:
+    - job: helm-lint
+      optional: true
+    - job: go-test
+      optional: true
+  variables:
+    KUBE_SRC: "$KUBECONFIG_PRODUCTION"
+  script:
+    - export ECR_PASSWORD="$(aws ecr get-login-password --region "${AWS_REGION}")"
+    - bash scripts/deploy-production.sh ${DEPLOY_EXTRA_ARGS:-}
+    - kubectl get pods -n "${NAMESPACE}" -l app.kubernetes.io/instance="${RELEASE}"
+    - kubectl get hpa -n "${NAMESPACE}" || echo "No HPA resources found"
+  environment:
+    name: production
+    url: https://platform.telemetryflow.id
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v/'
+      when: manual
+      allow_failure: false
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+      allow_failure: true

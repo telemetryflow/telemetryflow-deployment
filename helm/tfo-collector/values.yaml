@@ -1,0 +1,625 @@
+##############################################################################
+# tfo-collector — standalone TelemetryFlow Collector chart values
+#
+# Reuses the umbrella chart's global + tfoCollector schema so overlays are
+# portable. Deploy standalone (platform cluster or per-site gateway):
+#   helm upgrade --install tfo-collector helm/tfo-collector \
+#     -f helm/tfo-collector/values.yaml -n observability --create-namespace
+##############################################################################
+
+global:
+  # -- Namespace for all TFO resources
+  namespace: observability
+  # -- Environment (production, staging, development)
+  environment: demo
+  # -- Cluster name used in OTEL resource attributes
+  clusterName: tfo-rke2
+  # -- Timezone for all pods
+  timezone: UTC
+  # -- Image pull policy
+  imagePullPolicy: Always
+  # -- Image pull secrets (pre-existing, e.g. ESO/Vault managed).
+  # Secrets CREATED by the chart (see imagePullSecrets below) are injected
+  # automatically — do not duplicate them here.
+  imagePullSecrets: []
+  #  - name: tfo-registry-secret
+  # -- Create the Namespace resource from the chart. Set false when the
+  # namespace is created externally (helm --create-namespace / kubectl).
+  createNamespace: true
+  # -- Storage class for persistent volumes (cluster default)
+  # storageClass: "local"
+  # -- Domain for ingress
+  domain: telemetryflow.id
+  # -- TLS enabled (secure-by-default: OTLP transport is TLS 1.2+ end-to-end).
+  # Overlays deploying fully in-cluster with plaintext east-west behind a
+  # NetworkPolicy/mesh may override per-hop (see collector exporter tls.insecure).
+  tls:
+    enabled: true
+    secretName: tfo-tls-secret
+
+  ingress:
+    enabled: false
+
+  # -- Node labels for scheduling topology
+  nodeLabels:
+    master: "node-role.kubernetes.io/master"
+    worker: "node-role.kubernetes.io/worker"
+
+  # -- Common labels applied to all resources
+  labels:
+    app.kubernetes.io/part-of: telemetryflow
+    app.kubernetes.io/managed-by: helm
+
+  # -- Common annotations
+  annotations: {}
+
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: 1
+
+##############################################################################
+# TFO Agent (OpenTelemetry Collector - DaemonSet mode)
+# Runs on every worker node for host-level telemetry collection
+##############################################################################
+
+imagePullSecrets:
+
+  # -- DockerHub (private images / rate-limit relief)
+  dockerhub:
+    enabled: false
+    name: dockerhub-registry-secret
+    registry: "https://index.docker.io/v1/"
+    # username: ""            # DockerHub username
+    # password: ""            # DockerHub access token (Settings > Security)
+    # email: ""
+
+  # -- Amazon ECR (static token; expires ~12h — for long-lived use, prefer
+  #    External Secrets Operator or a token-refresh CronJob and reference
+  #    the secret via global.imagePullSecrets instead)
+  ecr:
+    enabled: false
+    name: telemetryflow-ecr-secret
+    registry: ""              # e.g. 112233445566.dkr.ecr.ap-southeast-1.amazonaws.com
+    username: "AWS"           # fixed for ECR basic auth
+    # password: ""            # output of: aws ecr get-login-password
+    # email: ""
+
+##############################################################################
+# Network Policies
+##############################################################################
+
+
+##############################################################################
+# Secrets — collector API credentials (export to backend). create:false by
+# default; set true with real values in a PRIVATE overlay, or provide out of band.
+##############################################################################
+secrets:
+  create: false
+  tfoCollector:
+    name: tfo-collector-secret
+    data:
+      TELEMETRYFLOW_API_KEY_ID: "<CHANGE_ME>"
+      TELEMETRYFLOW_API_KEY_SECRET: "<CHANGE_ME>"
+
+tfoCollector:
+  enabled: true
+  name: tfo-collector
+  image:
+    repository: telemetryflow/telemetryflow-collector
+    tag: "1.4.0"
+    pullPolicy: Always
+
+  mode: deployment
+  replicas: 1
+
+  serviceAccount:
+    create: true
+    name: tfo-collector
+    annotations: {}
+
+  persistence:
+    enabled: true
+    size: 10Gi
+    storageClass: ""
+    mountPath: /var/lib/otelcol
+
+  # -- RBAC for k8sattributes processor (Kubernetes 1.34)
+  # k8sattributes needs get/list/watch on pods, namespaces, nodes to enrich telemetry
+  rbac:
+    create: true
+    clusterRole: true
+    rules:
+      - apiGroups: [""]
+        resources:
+          [
+            "pods",
+            "namespaces",
+            "nodes",
+            "endpoints",
+            "services",
+            "events",
+            "replicationcontrollers",
+          ]
+        verbs: ["get", "list", "watch"]
+      - apiGroups: ["apps"]
+        resources: ["replicasets", "deployments", "statefulsets", "daemonsets"]
+        verbs: ["get", "list", "watch"]
+      - apiGroups: ["batch"]
+        resources: ["jobs", "cronjobs"]
+        verbs: ["get", "list", "watch"]
+      - apiGroups: ["discovery.k8s.io"]
+        resources: ["endpointslices"]
+        verbs: ["get", "list", "watch"]
+      # events.k8s.io/v1 (K8s 1.19+)
+      - apiGroups: ["events.k8s.io"]
+        resources: ["events"]
+        verbs: ["get", "list", "watch"]
+      # Scraping /metrics on API Server (nonResourceURL)
+      - nonResourceURLs: ["/metrics"]
+        verbs: ["get"]
+
+  # -- Pod-level security context (restricted PSS — no host access)
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    fsGroup: 1001
+    seccompProfile:
+      type: RuntimeDefault
+
+  # -- Container-level security context
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "2Gi"
+
+  # -- Autoscaling
+  autoscaling:
+    enabled: false
+
+  ports:
+    otlpGrpc: 4317
+    otlpHttp: 4318
+    metrics: 8888
+    prometheus: 8889
+    health: 13133
+    zpages: 55679
+
+  # -- Service type
+  service:
+    type: ClusterIP
+    annotations: {}
+
+  # -- OTLP/gRPC ingress (opt-in). Fronts the collector's OTLP gRPC Service
+  # (port otlpGrpc / 4317) over TLS for external agents that export via gRPC.
+  # Mirrors the tfoBackend.ingress pattern; the only extra annotation is
+  # nginx backend-protocol GRPC so nginx speaks h2c to the collector.
+  # Disabled by default so base renders stay unchanged and do not collide with
+  # any out-of-cluster ingress already serving the collector host. Enable it in
+  # the environment overlay where the platform collector is actually deployed.
+  grpcIngress:
+    enabled: false
+    className: "nginx"
+    annotations:
+      # Secure-by-default: cert-manager issues the TLS cert and nginx forces HTTPS.
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+      nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+      # gRPC backend: nginx must proxy HTTP/2 (h2c) to the collector's OTLP gRPC port.
+      nginx.ingress.kubernetes.io/backend-protocol: "GRPC"
+    hosts:
+      - host: grpc.collector.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    # Secure-by-default: TLS terminates at the ingress. Override hosts/secretName
+    # per environment; the template only emits the tls block when non-empty.
+    tls:
+      - secretName: tfo-collector-grpc-tls
+        hosts:
+          - grpc.collector.telemetryflow.id
+
+  # -- OTLP/HTTP ingress (opt-in). Sibling to grpcIngress for agents that export
+  # OTLP over HTTP instead of gRPC. Fronts the collector's OTLP HTTP Service
+  # (port otlpHttp / 4318) over TLS. Same tfoBackend.ingress structure, but with
+  # NO backend-protocol GRPC annotation (plain HTTP/1.1+2). Disabled by default so
+  # base renders stay unchanged; enable it in the environment overlay when HTTP
+  # ingestion is wanted alongside (or instead of) gRPC.
+  httpIngress:
+    enabled: false
+    className: "nginx"
+    annotations:
+      # Secure-by-default: cert-manager issues the TLS cert and nginx forces HTTPS.
+      cert-manager.io/cluster-issuer: letsencrypt-prod
+      nginx.ingress.kubernetes.io/ssl-redirect: "true"
+      nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    hosts:
+      - host: collector.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: tfo-collector-http-tls
+        hosts:
+          - collector.telemetryflow.id
+
+  # -- TLS material for the native OTLP/gRPC receiver (:4317), so agents export
+  # in-cluster over gRPC+TLS (no internet egress) instead of hairpinning through
+  # the ingress. When secretName is set the chart mounts it read-only at mountPath
+  # and the receiver's protocols.grpc.tls.{cert_file,key_file} (set per-env) load
+  # from there. Secret keys MUST be otlp-grpc.crt / otlp-grpc.key. Provision with
+  # scripts/generate-otlp-grpc-tls.sh SERVICE=tfo-collector SECRET_NAME=tfo-collector-grpc-tls.
+  # Empty (default) = plaintext :4317 (east-west behind a NetworkPolicy/mesh).
+  otlpGrpcTls:
+    secretName: ""
+    mountPath: /etc/tfo/tls
+
+  # -- Collector config (gateway mode — receives from agents, exports to backend)
+  # Mirrors tfo-collector.yaml with K8s adaptations (k8s_attributes, otlp_http/backend)
+  config:
+    extensions:
+      health_check:
+        endpoint: "0.0.0.0:13133"
+      zpages:
+        endpoint: "0.0.0.0:55679"
+      pprof:
+        endpoint: "0.0.0.0:1777"
+
+    receivers:
+      # TFO OTLP Receiver — supports both v1 (open) and v2 (authenticated) endpoints
+      tfootlp:
+        protocols:
+          grpc:
+            endpoint: "0.0.0.0:4317"
+            # Raised from the gRPC default 4 MiB. The agent metric forwarder batches
+            # all registered series per cycle (demo ≈14k metrics / ~1265 names ≈ >4
+            # MiB after decompression), which the 4 MiB cap rejected with
+            # ResourceExhausted. 32 MiB gives headroom; stays under the backend's
+            # 16 MiB HTTP body limit per forwarded (batched) request downstream.
+            max_recv_msg_size_mib: 32
+            max_concurrent_streams: 100
+            read_buffer_size: 524288
+            write_buffer_size: 524288
+            keepalive:
+              server_parameters:
+                max_connection_idle: 15s
+                max_connection_age: 30s
+                max_connection_age_grace: 5s
+                time: 10s
+                timeout: 5s
+          http:
+            endpoint: "0.0.0.0:4318"
+            transport: tcp
+            cors:
+              allowed_origins:
+                - "*"
+              allowed_headers:
+                - "*"
+        enable_v2_endpoints: true
+        v2_auth:
+          required: true
+          validate_secret: false
+
+      # ── STANDARD DEMO PROFILE (ingestion saving, 2026-08-30) ────────────────
+      # prometheus/k8s receiver (API Server + CoreDNS scraping) DISABLED by
+      # default — every collector replica scraping the control plane every 30s
+      # exhausted ClickHouse + Redis on shared staging.
+      # FULL OTEL profile: re-add the prometheus/k8s receiver and the
+      # metrics/k8s-prometheus pipeline. prometheus_remote_write/tfo kept.
+
+      # Infrastructure Prometheus scraper
+      # Scrapes nats-exporter, postgres-exporter, clickhouse /metrics.
+      # Targets use the exporter Service names created by templates/exporters/*.yaml.
+      # Override targets per environment in manifest values files.
+      # NOTE: no redis/valkey exporter — the Redis StatefulSet was replaced by
+      # queue-valkey, which ships no :9121 metrics sidecar (see exporters below).
+      prometheus/infra:
+        config:
+          scrape_configs:
+            - job_name: nats-exporter
+              scrape_interval: 30s
+              static_configs:
+                - targets: ["nats-exporter:7777"]
+                  labels:
+                    service: nats
+                    component: messaging
+            - job_name: postgres-exporter
+              scrape_interval: 30s
+              static_configs:
+                - targets: ["postgres-exporter:9187"]
+                  labels:
+                    service: postgresql
+                    component: database
+            - job_name: clickhouse-exporter
+              scrape_interval: 30s
+              static_configs:
+                - targets: ["clickhouse-exporter:9363"]
+                  labels:
+                    service: clickhouse
+                    component: analytics
+
+    processors:
+      batch:
+        timeout: 200ms
+        send_batch_size: 8192
+        send_batch_max_size: 0
+      memory_limiter:
+        check_interval: 1s
+        limit_percentage: 80
+        spike_limit_percentage: 25
+      # K8s metadata enrichment — K8s gateway only (not in standalone tfo-collector.yaml)
+      k8s_attributes:
+        passthrough: false
+        auth_type: serviceAccount
+        pod_association:
+          - sources:
+              - from: resource_attribute
+                name: k8s.pod.ip
+          - sources:
+              - from: connection
+        extract:
+          metadata:
+            - k8s.pod.name
+            - k8s.pod.uid
+            - k8s.deployment.name
+            - k8s.namespace.name
+            - k8s.node.name
+            - k8s.pod.start_time
+          labels:
+            - tag_name: app
+              key: app
+              from: pod
+            - tag_name: version
+              key: version
+              from: pod
+      resource:
+        attributes:
+          - key: service.namespace
+            value: telemetryflow
+            action: upsert
+          - key: deployment.environment
+            value: production
+            action: upsert
+      # TFO-Agent: Normalize cAdvisor Prometheus-style metric names
+      transform/cadvisor:
+        error_mode: ignore
+        metric_statements:
+          - context: metric
+            statements:
+              # CPU
+              - replace_pattern(name, "^container_cpu_usage_seconds_total$", "container.cadvisor.cpu.usage_seconds_total")
+              - replace_pattern(name, "^container_cpu_system_seconds_total$", "container.cadvisor.cpu.system_seconds_total")
+              - replace_pattern(name, "^container_cpu_user_seconds_total$", "container.cadvisor.cpu.user_seconds_total")
+              - replace_pattern(name, "^container_cpu_cfs_throttled_seconds_total$", "container.cadvisor.cpu.cfs.throttled_seconds_total")
+              - replace_pattern(name, "^container_cpu_cfs_periods_total$", "container.cadvisor.cpu.cfs.periods_total")
+              - replace_pattern(name, "^container_cpu_cfs_throttled_periods_total$", "container.cadvisor.cpu.cfs.throttled_periods_total")
+              # Memory
+              - replace_pattern(name, "^container_memory_usage_bytes$", "container.cadvisor.memory.usage_bytes")
+              - replace_pattern(name, "^container_memory_working_set_bytes$", "container.cadvisor.memory.working_set_bytes")
+              - replace_pattern(name, "^container_memory_rss$", "container.cadvisor.memory.rss_bytes")
+              - replace_pattern(name, "^container_memory_cache$", "container.cadvisor.memory.cache_bytes")
+              - replace_pattern(name, "^container_memory_swap$", "container.cadvisor.memory.swap_bytes")
+              - replace_pattern(name, "^container_memory_failures_total$", "container.cadvisor.memory.failures_total")
+              # Network
+              - replace_pattern(name, "^container_network_receive_bytes_total$", "container.cadvisor.network.receive_bytes_total")
+              - replace_pattern(name, "^container_network_transmit_bytes_total$", "container.cadvisor.network.transmit_bytes_total")
+              - replace_pattern(name, "^container_network_receive_errors_total$", "container.cadvisor.network.receive_errors_total")
+              - replace_pattern(name, "^container_network_transmit_errors_total$", "container.cadvisor.network.transmit_errors_total")
+              - replace_pattern(name, "^container_network_receive_packets_dropped_total$", "container.cadvisor.network.receive_drops_total")
+              - replace_pattern(name, "^container_network_transmit_packets_dropped_total$", "container.cadvisor.network.transmit_drops_total")
+              # Filesystem
+              - replace_pattern(name, "^container_fs_usage_bytes$", "container.cadvisor.fs.usage_bytes")
+              - replace_pattern(name, "^container_fs_limit_bytes$", "container.cadvisor.fs.limit_bytes")
+              - replace_pattern(name, "^container_fs_reads_bytes_total$", "container.cadvisor.fs.read_bytes_total")
+              - replace_pattern(name, "^container_fs_writes_bytes_total$", "container.cadvisor.fs.write_bytes_total")
+              # Machine
+              - replace_pattern(name, "^machine_cpu_cores$", "machine.cpu.cores")
+              - replace_pattern(name, "^machine_memory_bytes$", "machine.memory.bytes")
+              - replace_pattern(name, "^machine_cpu_cache_capacity_kilobytes$", "machine.cpu.cache.capacity_kilobytes")
+      # TFO-Agent: Normalize Cilium Hubble Prometheus-style metric names
+      transform/hubble:
+        error_mode: ignore
+        metric_statements:
+          - context: metric
+            statements:
+              - replace_pattern(name, "^hubble_flows_processed_total$", "hubble.flows.processed_total")
+              - replace_pattern(name, "^hubble_drop_total$", "hubble.drop_total")
+              - replace_pattern(name, "^hubble_tcp_flags_total$", "hubble.tcp.flags_total")
+              - replace_pattern(name, "^hubble_dns_queries_total$", "hubble.dns.queries_total")
+              - replace_pattern(name, "^hubble_dns_responses_total$", "hubble.dns.responses_total")
+              - replace_pattern(name, "^hubble_http_requests_total$", "hubble.http.requests_total")
+              - replace_pattern(name, "^hubble_http_responses_total$", "hubble.http.responses_total")
+              - replace_pattern(name, "^hubble_http_request_duration_seconds$", "hubble.http.request_duration_seconds")
+      # TFO-Agent: Tag all agent-sourced telemetry
+      attributes/agent:
+        actions:
+          - key: tfo.source
+            value: "tfo-agent"
+            action: insert
+
+    connectors:
+      # Derives RED metrics + exemplars from traces
+      span_metrics:
+        histogram:
+          explicit:
+            buckets:
+              [
+                1ms,
+                5ms,
+                10ms,
+                25ms,
+                50ms,
+                100ms,
+                250ms,
+                500ms,
+                1s,
+                2.5s,
+                5s,
+                10s,
+              ]
+        dimensions:
+          - name: http.method
+            default: GET
+          - name: http.status_code
+          - name: http.route
+          - name: rpc.method
+          - name: rpc.service
+        exemplars:
+          enabled: true
+        namespace: traces
+        metrics_flush_interval: 15s
+      # Builds service dependency graph metrics from traces
+      service_graph:
+        latency_histogram_buckets:
+          [1ms, 5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s, 10s]
+        dimensions:
+          - http.method
+          - http.status_code
+        store:
+          ttl: 10s
+          max_items: 5000
+        cache_loop: 2s
+        store_expiration_loop: 5s
+        virtual_node_peer_attributes:
+          - db.system
+          - messaging.system
+          - rpc.service
+          - net.peer.name
+          - server.address
+        metrics_flush_interval: 15s
+
+    exporters:
+      debug:
+        # 'detailed' dumps full OTLP payloads to logs — massive log volume and
+        # memory churn under production load. basic logs only summaries.
+        verbosity: basic
+        sampling_initial: 5
+        sampling_thereafter: 200
+      # Prometheus remote_write → TFO Platform prometheus_metrics table
+      # Receives scraped K8s control-plane metrics (API Server, CoreDNS) from
+      # the prometheus/k8s receiver and forwards them to TFO Platform's
+      # POST /v2/prometheus/write endpoint → prometheus_metrics ClickHouse table.
+      prometheus_remote_write/tfo:
+        endpoint: "https://tfo-backend:3100/v2/prometheus/write"
+        timeout: 30s
+        # Secure-by-default: verify backend TLS. Overlays running collector and
+        # backend in the same cluster with plaintext east-west MUST override this
+        # to insecure:true AND document the enforced NetworkPolicy/mesh assumption.
+        tls:
+          insecure: false
+        headers:
+          X-TelemetryFlow-Key-ID: "${env:TELEMETRYFLOW_API_KEY_ID}"
+          X-TelemetryFlow-Key-Secret: "${env:TELEMETRYFLOW_API_KEY_SECRET}"
+        retry_on_failure:
+          enabled: true
+          initial_interval: 5s
+          max_interval: 30s
+          max_elapsed_time: 120s
+
+      # Internal K8s backend — endpoint overridden per environment in values-*.yaml
+      otlp_http/backend:
+        encoding: json
+        endpoint: "https://tfo-backend:3100"
+        # Secure-by-default: verify backend TLS. Overlays running collector and
+        # backend in the same cluster with plaintext east-west MUST override this
+        # to insecure:true AND document the enforced NetworkPolicy/mesh assumption.
+        tls:
+          insecure: false
+        headers:
+          X-TelemetryFlow-Key-ID: "${env:TELEMETRYFLOW_API_KEY_ID}"
+          X-TelemetryFlow-Key-Secret: "${env:TELEMETRYFLOW_API_KEY_SECRET}"
+        retry_on_failure:
+          enabled: true
+          initial_interval: 5s
+          max_interval: 30s
+          max_elapsed_time: 300s
+      prometheus:
+        endpoint: "0.0.0.0:8889"
+        namespace: observability
+        const_labels:
+          collector: tfo-collector
+        send_timestamps: true
+        metric_expiration: 5m
+        enable_open_metrics: true
+        resource_to_telemetry_conversion:
+          enabled: true
+
+    service:
+      extensions: [health_check, zpages, pprof]
+      pipelines:
+        traces:
+          receivers: [tfootlp]
+          processors:
+            [memory_limiter, k8s_attributes, resource, attributes/agent, batch]
+          exporters: [debug, otlp_http/backend, span_metrics, service_graph]
+        # Metrics — all 16 TFO-Agent collectors + app metrics
+        metrics:
+          receivers: [tfootlp]
+          processors:
+            - memory_limiter
+            - k8s_attributes # enrich instrumented app metrics with K8s context
+            - resource # add service.namespace, deployment.environment
+            - transform/cadvisor # normalize container_* / machine_* → container.cadvisor.*
+            - transform/hubble # normalize hubble_* → hubble.*
+            - attributes/agent # tag with tfo.source=tfo-agent
+            - batch
+          exporters: [debug, otlp_http/backend, prometheus]
+        metrics/span_metrics:
+          receivers: [span_metrics]
+          processors: [memory_limiter, batch]
+          exporters: [otlp_http/backend, prometheus]
+        metrics/service_graph:
+          receivers: [service_graph]
+          processors: [memory_limiter, batch]
+          exporters: [otlp_http/backend, prometheus]
+        # Infrastructure metrics from Prometheus exporters (redis, nats, postgres, clickhouse)
+        metrics/infra:
+          receivers: [prometheus/infra]
+          processors: [memory_limiter, resource, batch]
+          exporters: [otlp_http/backend]
+        # Logs — pod container logs (k8s-pod-logs) + eBPF Hubble events
+        logs:
+          receivers: [tfootlp]
+          processors:
+            - memory_limiter
+            - k8s_attributes
+            - resource
+            - attributes/agent
+            - batch
+          exporters: [debug, otlp_http/backend]
+      telemetry:
+        logs:
+          level: info
+          encoding: json
+        metrics:
+          level: detailed
+          readers:
+            - pull:
+                exporter:
+                  prometheus:
+                    host: "0.0.0.0"
+                    port: 8888
+
+  # -- Secrets to inject as envFrom (loaded by collector template for ${env:VAR} substitution)
+  # The tfo-agent-secret provides TELEMETRYFLOW_API_KEY_ID + TELEMETRYFLOW_API_KEY_SECRET
+  # used by otlp_http/backend and prometheus_remote_write/tfo exporters for IngestionAuth.
+  envFromSecrets:
+    - name: tfo-collector-secret
+
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: 1
+
+##############################################################################
+# TFO Backend (NestJS Application)
+# Core API server - Port 3100
+##############################################################################

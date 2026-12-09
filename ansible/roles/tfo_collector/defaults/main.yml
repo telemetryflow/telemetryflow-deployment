@@ -1,0 +1,29 @@
+---
+tfo_collector_image: "telemetryflow/telemetryflow-collector:1.4.0"
+tfo_collector_container_name: "telemetryflow_platform_collector"
+tfo_collector_restart_policy: "unless-stopped"
+tfo_collector_log_max_size: "50m"
+tfo_collector_log_max_file: "5"
+
+tfo_collector_grpc_port: 4317
+tfo_collector_http_port: 4318
+# OTLP/gRPC receiver TLS (:4317). The agent exporter is secure-by-default
+# (tls.insecure:false → it verifies the collector's cert), so to serve TLS set
+# BOTH paths to on-host cert/key files (SAN = the collector host/DNS the agents
+# dial). Leave empty for a PLAINTEXT receiver — then set
+# tfo_agent_otlp_tls_insecure: true in group_vars so the agent matches (trusted
+# same-LAN link). Mirror of the k8s chart's tfoCollector.otlpGrpcTls.
+tfo_collector_otlp_grpc_tls_cert_file: ""
+tfo_collector_otlp_grpc_tls_key_file: ""
+# Secure-by-default collector→backend transport: https + verify TLS cert.
+# For a trusted plaintext east-west link (backend not terminating TLS), set in
+# group_vars: tfo_collector_backend_scheme: http and
+# tfo_collector_backend_tls_insecure: true (document the NetworkPolicy/mesh).
+tfo_collector_backend_scheme: "https"
+tfo_collector_backend_tls_insecure: false
+tfo_collector_health_check_port: 13133
+tfo_collector_container_ip: "172.152.152.60"
+
+tfo_collector_config_file: "{{ tfo_platform_config_dir }}/tfo-collector.yaml"
+tfo_collector_env_file: "{{ tfo_platform_config_dir }}/collector.env"
+tfo_collector_compose_file: "{{ tfo_platform_install_dir }}/docker-compose.collector.yml"
