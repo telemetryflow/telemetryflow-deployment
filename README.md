@@ -585,7 +585,7 @@ Apache License 2.0 — see [LICENSE](./LICENSE) for details.
 
 ## Acknowledgments
 
-Part of [TelemetryFlow Platform](https://telemetryflow.id) — AI-Powered Observability (AI-Powered Observability & Incident Response Management (IRM) Platform).
+Part of [TelemetryFlow Platform](https://demo.telemetryflow.id) ([API](https://api-demo.telemetryflow.id)) — AI-Powered Observability (AI-Powered Observability & Incident Response Management (IRM) Platform).
 
 ---
 
