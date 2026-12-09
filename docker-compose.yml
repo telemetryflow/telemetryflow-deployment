@@ -284,6 +284,19 @@ services:
       API_KEY_HASH_SECRET: ${API_KEY_HASH_SECRET:-}
       API_KEY: ${API_KEY:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:${FRONTEND_PORT:-8080}}
+      # Self-service sign-up policy: invite (default) | open
+      REGISTRATION_MODE: ${REGISTRATION_MODE:-invite}
+      DEFAULT_REGION_ID: ${DEFAULT_REGION_ID:-00000000-0000-0000-0000-000000000001}
+      # Reverse proxies allowed to set X-Forwarded-For (production only): empty = private-network proxies
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      # Internal mail relays notification channels may use (comma-separated)
+      SMTP_ALLOWED_INTERNAL_HOSTS: ${SMTP_ALLOWED_INTERNAL_HOSTS:-}
+      # Retention: S3 allowlist for archives + operator-owned PostgreSQL backup destination (s3://bucket/prefix)
+      RETENTION_ARCHIVE_ALLOWED_BUCKETS: ${RETENTION_ARCHIVE_ALLOWED_BUCKETS:-}
+      RETENTION_PLATFORM_BACKUP_DESTINATION: ${RETENTION_PLATFORM_BACKUP_DESTINATION:-}
+      # DB monitoring: dedicated encryption key (REQUIRED in production) + internal-host allowlist
+      DB_MONITORING_ENCRYPTION_KEY: ${DB_MONITORING_ENCRYPTION_KEY:-}
+      DB_MONITORING_ALLOWED_INTERNAL_HOSTS: ${DB_MONITORING_ALLOWED_INTERNAL_HOSTS:-}
       RUM_INGESTION_ENABLED: ${RUM_INGESTION_ENABLED:-false}
       FLARE_RETENTION_DAYS: ${FLARE_RETENTION_DAYS:-30}
       FLARE_MAX_PER_ORG: ${FLARE_MAX_PER_ORG:-100}
@@ -379,6 +392,19 @@ services:
       API_KEY_HASH_SECRET: ${API_KEY_HASH_SECRET:-}
       API_KEY: ${API_KEY:-}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:${FRONTEND_PORT:-8080}}
+      # Self-service sign-up policy: invite (default) | open
+      REGISTRATION_MODE: ${REGISTRATION_MODE:-invite}
+      DEFAULT_REGION_ID: ${DEFAULT_REGION_ID:-00000000-0000-0000-0000-000000000001}
+      # Reverse proxies allowed to set X-Forwarded-For (production only): empty = private-network proxies
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      # Internal mail relays notification channels may use (comma-separated)
+      SMTP_ALLOWED_INTERNAL_HOSTS: ${SMTP_ALLOWED_INTERNAL_HOSTS:-}
+      # Retention: S3 allowlist for archives + operator-owned PostgreSQL backup destination (s3://bucket/prefix)
+      RETENTION_ARCHIVE_ALLOWED_BUCKETS: ${RETENTION_ARCHIVE_ALLOWED_BUCKETS:-}
+      RETENTION_PLATFORM_BACKUP_DESTINATION: ${RETENTION_PLATFORM_BACKUP_DESTINATION:-}
+      # DB monitoring: dedicated encryption key (REQUIRED in production) + internal-host allowlist
+      DB_MONITORING_ENCRYPTION_KEY: ${DB_MONITORING_ENCRYPTION_KEY:-}
+      DB_MONITORING_ALLOWED_INTERNAL_HOSTS: ${DB_MONITORING_ALLOWED_INTERNAL_HOSTS:-}
       RUM_INGESTION_ENABLED: ${RUM_INGESTION_ENABLED:-false}
       FLARE_RETENTION_DAYS: ${FLARE_RETENTION_DAYS:-30}
       FLARE_MAX_PER_ORG: ${FLARE_MAX_PER_ORG:-100}

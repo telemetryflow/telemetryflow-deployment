@@ -703,6 +703,18 @@ tfoBackend:
     TELEMETRY_ARCHIVE_RETENTION_DAYS: "90"
     # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
     RETENTION_ARCHIVE_ALLOWED_BUCKETS: ""
+    # Operator-owned s3://bucket/prefix for the whole-database PostgreSQL backup (empty => none).
+    # The bucket must also be listed in RETENTION_ARCHIVE_ALLOWED_BUCKETS.
+    RETENTION_PLATFORM_BACKUP_DESTINATION: ""
+    # Self-service sign-up policy: "invite" (default; token from POST /api/v2/auth/invites) | "open".
+    REGISTRATION_MODE: "invite"
+    # Region for accounts created by sign-up/OAuth/SSO; must be an existing region UUID.
+    DEFAULT_REGION_ID: "00000000-0000-0000-0000-000000000001"
+    # Reverse proxies allowed to set X-Forwarded-For (production only): empty = private-network
+    # proxies; or a hop count ("2"); or a CIDR list.
+    TRUST_PROXY: ""
+    # Internal mail relays notification channels may use (comma-separated).
+    SMTP_ALLOWED_INTERNAL_HOSTS: ""
     TELEMETRY_METRICS_RETENTION_DAYS: "365"
     TELEMETRY_LOGS_RETENTION_DAYS: "90"
     TELEMETRY_TRACES_RETENTION_DAYS: "30"

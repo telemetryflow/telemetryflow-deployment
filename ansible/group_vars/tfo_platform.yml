@@ -42,6 +42,7 @@ tfo_backend_session_secret: "<CHANGE_ME>"
 tfo_backend_encryption_key: "<CHANGE_ME>"
 tfo_backend_mfa_encryption_key: "<CHANGE_ME>"
 tfo_backend_llm_encryption_key: "<CHANGE_ME>"
+tfo_backend_db_monitoring_encryption_key: "<CHANGE_ME>"
 
 tfo_collector_container_ip: "172.152.152.60"
 

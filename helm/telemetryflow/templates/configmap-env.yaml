@@ -31,6 +31,11 @@ data:
   PORT: {{ .Values.tfoBackend.ports.http | toString | quote }}
   TZ: {{ .Values.global.timezone | default "UTC" | quote }}
   CORS_ORIGIN: {{ .Values.tfoBackend.env.CORS_ORIGIN | default "*" | quote }}
+  # Self-service sign-up policy: invite (default) | open.
+  REGISTRATION_MODE: {{ .Values.tfoBackend.env.REGISTRATION_MODE | default "invite" | quote }}
+  # Reverse proxies allowed to set X-Forwarded-For (production only): empty = private-network
+  # proxies; or a hop count ("2"); or a CIDR list.
+  TRUST_PROXY: {{ .Values.tfoBackend.env.TRUST_PROXY | default "" | quote }}
   RUM_INGESTION_ENABLED: {{ .Values.tfoBackend.env.RUM_INGESTION_ENABLED | default "false" | quote }}
   FLARE_RETENTION_DAYS: {{ .Values.tfoBackend.env.FLARE_RETENTION_DAYS | default "30" | quote }}
   FLARE_MAX_PER_ORG: {{ .Values.tfoBackend.env.FLARE_MAX_PER_ORG | default "100" | quote }}
@@ -170,6 +175,9 @@ data:
   TELEMETRY_TRACES_RETENTION_DAYS: {{ .Values.tfoBackend.env.TELEMETRY_TRACES_RETENTION_DAYS | default "14" | quote }}
   # S3 bucket allowlist for retention archive (fail-closed: empty => rejected).
   RETENTION_ARCHIVE_ALLOWED_BUCKETS: {{ .Values.tfoBackend.env.RETENTION_ARCHIVE_ALLOWED_BUCKETS | default "" | quote }}
+  # Operator-owned s3://bucket/prefix for the whole-database PostgreSQL backup (empty => none).
+  # Bucket must also be listed in RETENTION_ARCHIVE_ALLOWED_BUCKETS.
+  RETENTION_PLATFORM_BACKUP_DESTINATION: {{ .Values.tfoBackend.env.RETENTION_PLATFORM_BACKUP_DESTINATION | default "" | quote }}
   TELEMETRY_AGGREGATION_ENABLED: "true"
   TELEMETRY_AGGREGATION_INTERVALS: "1m,5m,15m,1h,1d"
   TELEMETRY_BATCH_SIZE: {{ .Values.tfoBackend.env.TELEMETRY_BATCH_SIZE | default "1000" | quote }}
@@ -193,6 +201,8 @@ data:
   SMTP_PORT: {{ .Values.tfoBackend.env.SMTP_PORT | default "1025" | quote }}
   SMTP_SECURE: {{ .Values.tfoBackend.env.SMTP_SECURE | default "false" | quote }}
   SMTP_FROM: {{ .Values.tfoBackend.env.SMTP_FROM | default "TelemetryFlow <noreply@telemetryflow.id>" | quote }}
+  # Internal mail relays notification channels may use (comma-separated).
+  SMTP_ALLOWED_INTERNAL_HOSTS: {{ .Values.tfoBackend.env.SMTP_ALLOWED_INTERNAL_HOSTS | default "" | quote }}
 
   # ── Kubernetes Identity ────────────────────────────────────────────────────────
   CLUSTER_NAME: {{ .Values.global.clusterName | default "tfo-rke2" | quote }}
@@ -217,6 +227,8 @@ data:
 
   # ── Default Telemetry Context ──────────────────────────────────────────────────
   DEFAULT_REGION_CODE: "APS3"
+  # Region for accounts created by sign-up/OAuth/SSO; must be an existing region UUID.
+  DEFAULT_REGION_ID: {{ .Values.tfoBackend.env.DEFAULT_REGION_ID | default "00000000-0000-0000-0000-000000000001" | quote }}
   DEFAULT_WORKSPACE_CODE: {{ .Values.tfoBackend.env.DEFAULT_WORKSPACE_CODE | default "TELEMETRYFLOW-POC" | quote }}
   DEFAULT_TENANT_CODE: {{ .Values.tfoBackend.env.DEFAULT_TENANT_CODE | default "TELEMETRIDATA" | quote }}
 

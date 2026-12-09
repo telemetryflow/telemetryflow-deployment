@@ -51,5 +51,19 @@ tfo_backend_itsm_encryption_key: ""
 # Optional HMAC key for API-key hashing; falls back to ENCRYPTION_KEY.
 tfo_backend_api_key_hash_secret: ""
 
+# Self-service sign-up policy: "invite" (default) | "open".
+tfo_backend_registration_mode: "invite"
+tfo_backend_default_region_id: "00000000-0000-0000-0000-000000000001"
+# Reverse proxies allowed to set X-Forwarded-For (production only): empty = private-network proxies.
+tfo_backend_trust_proxy: ""
+# Internal mail relays notification channels may use (comma-separated).
+tfo_backend_smtp_allowed_internal_hosts: ""
+# Retention: S3 bucket allowlist + operator-owned s3://bucket/prefix for the PostgreSQL backup (empty => none).
+tfo_backend_retention_archive_allowed_buckets: ""
+tfo_backend_retention_platform_backup_destination: ""
+# DB monitoring: dedicated AES-256-GCM key (REQUIRED in production; vault it) + internal-host allowlist.
+tfo_backend_db_monitoring_encryption_key: "<CHANGE_ME>"
+tfo_backend_db_monitoring_allowed_internal_hosts: ""
+
 tfo_backend_env_file: "{{ tfo_platform_config_dir }}/backend.env"
 tfo_backend_compose_file: "{{ tfo_platform_install_dir }}/docker-compose.backend.yml"
