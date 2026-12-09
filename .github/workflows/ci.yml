@@ -5,6 +5,8 @@ on:
     branches: [main, develop]
   pull_request:
     branches: [main]
+  # release.yml reuses this workflow as its test gate.
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -188,3 +190,4 @@ jobs:
         uses: tcort/github-action-markdown-link-check@v1
         with:
           use-quiet-mode: yes
+          config-file: .markdown-link-check.json

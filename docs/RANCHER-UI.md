@@ -78,7 +78,7 @@ kubectl -n cattle-system port-forward svc/rancher 8443:443 &
 #    127.0.0.1 rancher-demo.telemetryflow.id
 ```
 
-Browse: **<https://rancher-demo.telemetryflow.id:8443>**
+Browse: **`https://rancher-demo.telemetryflow.id:8443`**
 Login: `admin` / your `bootstrapPassword` (you are prompted to set a new one).
 
 ## Production path

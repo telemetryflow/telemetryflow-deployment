@@ -1,0 +1,6 @@
+{
+  "ignorePatterns": [
+    { "pattern": "^https://registry\\.terraform\\.io/" }
+  ],
+  "retryOn429": true
+}

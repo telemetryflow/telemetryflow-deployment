@@ -581,12 +581,11 @@ Apache License 2.0 — see [LICENSE](./LICENSE) for details.
 
 - **Documentation**: [docs/](./docs/)
 - **Issues**: [GitHub Issues](https://github.com/telemetryflow/telemetryflow-deployment/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/telemetryflow/telemetryflow-deployment/discussions)
 - **Security**: [SECURITY.md](./SECURITY.md)
 
 ## Acknowledgments
 
-Part of [TelemetryFlow Platform](https://github.com/telemetryflow/telemetryflow-platform) — AI-Powered Observability (AI-Powered Observability & Incident Response Management (IRM) Platform).
+Part of [TelemetryFlow Platform](https://telemetryflow.id) — AI-Powered Observability (AI-Powered Observability & Incident Response Management (IRM) Platform).
 
 ---
 

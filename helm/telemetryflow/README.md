@@ -2,7 +2,7 @@
 
 Helm chart for deploying TelemetryFlow Platform on Kubernetes (RKE2/Rancher).
 
-> **Full installation guide:** [`_infra/docs/INSTALL.md`](../docs/INSTALL.md)
+> **Full installation guide:** [`docs/HELM-GUIDE.md`](../../docs/HELM-GUIDE.md)
 
 ---
 
@@ -212,9 +212,9 @@ helm install telemetryflow . \
 
 ## Documentation
 
-- [Full Installation Guide](../docs/INSTALL.md) — Prerequisites, all install scenarios, secrets management, troubleshooting
-- [TelemetryFlow Staging Guide](../docs/install-tfo-staging.md)
-- [TelemetryFlow Production Guide](../docs/install-tfo-production.md)
+- [Helm Guide](../../docs/HELM-GUIDE.md) — Chart installation and values
+- [Deployment Guide](../../docs/DEPLOYMENT.md) — Environment rollouts
+- [Security Guide](../../docs/SECURITY-GUIDE.md) — Secrets management
 - [values.yaml](values.yaml) — Default base values with full comments
 - [values-staging.yaml](values-staging.yaml) — Staging overrides
 - [values-production.yaml](values-production.yaml) — Production overrides (HA)
