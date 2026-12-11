@@ -1,0 +1,108 @@
+##############################################################################
+# TelemetryFlow Uptime — production overlay, OWN mode
+#
+# OWN-RESOURCES: app tier + a self-contained datastore stack, all in the
+# "telemetryflow" namespace. Nothing in "observability" is used.
+#
+# Frontend : https://uptime-prod.telemetryflow.id
+# API      : https://api-uptime-prod.telemetryflow.id  (Swagger at /api)
+#
+# Usage:  bash uptime/scripts/deploy-uptime.sh production
+#
+# Secrets are NOT chart-managed here (create: false) — provision via ESO/Vault.
+# No chart-managed secrets here — this file is identical in both repos.
+##############################################################################
+
+
+global:
+  namespace: telemetryflow
+  environment: production
+  timezone: Asia/Jakarta
+
+# OWN mode: deploy a self-contained datastore stack in this namespace.
+datastores:
+  enabled: true
+  storageClass: ""        # "" = cluster default StorageClass
+
+imagePullSecrets:
+  ecr:
+    enabled: true
+    name: telemetryflow-ecr-secret
+    registry: "647926791418.dkr.ecr.ap-southeast-1.amazonaws.com"
+    username: "AWS"
+    # password: injected via --set at deploy time (deploy-uptime.sh)
+
+backend:
+  replicas: 2
+  image:
+    repository: 647926791418.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-uptime
+    tag: "latest"
+    pullPolicy: Always
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  ingress:
+    enabled: true
+    className: traefik
+    hosts:
+      - host: api-uptime-prod.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: telemetryflow-uptime-backend-tls
+        hosts:
+          - api-uptime-prod.telemetryflow.id
+  env:
+    APP_URL: "https://uptime-prod.telemetryflow.id"
+    CORS_ORIGIN: "https://uptime-prod.telemetryflow.id"
+    SWAGGER_ENABLED: "false"
+    SEED_DEMO_DATA: "false"
+    # Point the app at the in-namespace own datastores (headless svc DNS).
+    POSTGRES_HOST: "tfo-uptime-postgres"
+    CLICKHOUSE_HOST: "tfo-uptime-clickhouse"
+    REDIS_HOST: "tfo-uptime-redis"
+    VALKEY_HOST: "tfo-uptime-valkey"
+    BULLMQ_VALKEY_HOST: "tfo-uptime-queue-valkey"
+    # Dedicated stores → default DB indexes are fine.
+    REDIS_DB: "0"
+    REDIS_SESSION_DB: "0"
+    REDIS_CACHE_DB: "0"
+    REDIS_QUEUE_DB: "1"
+    VALKEY_DB: "0"
+    BULLMQ_VALKEY_DB: "1"
+
+frontend:
+  replicas: 2
+  image:
+    repository: 647926791418.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-uptime-viz
+    tag: "latest"
+    pullPolicy: Always
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  ingress:
+    enabled: true
+    className: traefik
+    hosts:
+      - host: uptime-prod.telemetryflow.id
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+    tls:
+      - secretName: telemetryflow-uptime-viz-tls
+        hosts:
+          - uptime-prod.telemetryflow.id
+  env:
+    TELEMETRYFLOW_DOMAIN: "uptime-prod.telemetryflow.id"
+    TELEMETRYFLOW_API_URL: ""
+
+# Production secrets are NOT chart-managed (parity with the platform
+# production overlay). Provision the Secret 'tfo-uptime-backend-secrets'
+# — in OWN mode it also carries POSTGRES_PASSWORD / CLICKHOUSE_PASSWORD the
+# datastore StatefulSets consume — via ESO/Vault or kubectl BEFORE deploy.
+# See helm/values/production/secrets/ for the platform's secret pattern.
+secrets:
+  create: false
+  backend:
+    name: tfo-uptime-backend-secrets

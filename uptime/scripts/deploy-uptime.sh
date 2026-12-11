@@ -1,37 +1,41 @@
 #!/usr/bin/env bash
 # =============================================================================
 # deploy-uptime.sh
-# Deploy TelemetryFlow Uptime (TFO-Uptime) to the demo cluster.
+# Deploy TelemetryFlow Uptime (TFO-Uptime) to ANY environment.
+#
+# ENVIRONMENT selects the overlay folder/name. It may be given as the FIRST
+# positional argument (preferred) or via the ENVIRONMENT env var; default demo.
+# Any value with a matching overlay under helm/values/<env>/ works:
+#   demo  staging  production  eks-staging  eks-production  (and any you add)
 #
 # MODE (env, default "own") selects the topology:
 #   own     -> OWN-RESOURCES: app tier + a self-contained datastore stack
 #              (PostgreSQL, ClickHouse, Redis, Valkey, queue-Valkey) all deployed
 #              in the `telemetryflow` namespace. Overlay:
 #              helm/values/<env>/tfo-uptime-<env>.yaml
-#   shared  -> SHARED: app tier only; reuse the platform-demo datastores in the
+#   shared  -> SHARED: app tier only; reuse the platform datastores in the
 #              `observability` namespace. Overlay:
 #              helm/values/<env>/tfo-uptime-<env>-shared.yaml
 #
-# ENVIRONMENT (env, default "demo") selects the overlay folder/name.
-#
 # Chart     : helm/tfo-uptime
 # Namespace : telemetryflow
-# Domain    : uptime.telemetryflow.id (frontend) / api-uptime.telemetryflow.id (API)
+# Hosts     : read from the selected overlay's ingress blocks (per environment).
 #
 # Prefer the thin wrappers:
 #   deploy-uptime.sh          (MODE=own)
 #   deploy-uptime-shared.sh   (MODE=shared)
 #
 # Usage:
-#   bash uptime/scripts/deploy-uptime.sh
-#   MODE=shared bash uptime/scripts/deploy-uptime.sh --dry-run
-#   bash uptime/scripts/deploy-uptime.sh --set backend.image.tag=2.6.0
+#   bash uptime/scripts/deploy-uptime.sh                      # demo, own
+#   bash uptime/scripts/deploy-uptime.sh staging              # staging, own
+#   bash uptime/scripts/deploy-uptime-shared.sh production    # production, shared
+#   ENVIRONMENT=eks-staging bash uptime/scripts/deploy-uptime.sh --dry-run
+#   bash uptime/scripts/deploy-uptime.sh staging --set backend.image.tag=2.6.0
 # =============================================================================
 set -euo pipefail
 
 RELEASE="telemetryflow-uptime"
 NAMESPACE="${NAMESPACE:-telemetryflow}"
-ENVIRONMENT="${ENVIRONMENT:-demo}"
 MODE="${MODE:-own}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 UPTIME_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -41,14 +45,46 @@ VALUES_BASE="${CHART_DIR}/values.yaml"
 TIMEOUT="${TIMEOUT:-15m}"
 AWS_REGION="${AWS_REGION:-ap-southeast-1}"
 
-DOMAIN="uptime.telemetryflow.id"
-BACKEND_HOST="api-uptime.telemetryflow.id"
+# ---------------------------------------------------------------------------
+# Environment selection: first non-flag positional arg wins, else $ENVIRONMENT,
+# else "demo". A leading "-" means the caller went straight to helm args.
+# ---------------------------------------------------------------------------
+if [[ $# -gt 0 && "${1}" != -* ]]; then
+  ENVIRONMENT="${1}"
+  shift
+else
+  ENVIRONMENT="${ENVIRONMENT:-demo}"
+fi
 
+VALUES_DIR="${REPO_DIR}/helm/values/${ENVIRONMENT}"
 case "${MODE}" in
-  own)    VALUES_OVERLAY="${REPO_DIR}/helm/values/${ENVIRONMENT}/tfo-uptime-${ENVIRONMENT}.yaml" ;;
-  shared) VALUES_OVERLAY="${REPO_DIR}/helm/values/${ENVIRONMENT}/tfo-uptime-${ENVIRONMENT}-shared.yaml" ;;
+  own)    VALUES_OVERLAY="${VALUES_DIR}/tfo-uptime-${ENVIRONMENT}.yaml" ;;
+  shared) VALUES_OVERLAY="${VALUES_DIR}/tfo-uptime-${ENVIRONMENT}-shared.yaml" ;;
   *) echo "ERROR: unknown MODE='${MODE}' (expected 'own' or 'shared')"; exit 1 ;;
 esac
+
+# Helpful error when the overlay is missing: list what IS available.
+if [[ ! -f "${VALUES_OVERLAY}" ]]; then
+  echo "ERROR: no ${MODE}-mode overlay for environment '${ENVIRONMENT}':"
+  echo "       ${VALUES_OVERLAY}"
+  echo ""
+  echo "Available uptime environments (mode):"
+  for f in "${REPO_DIR}"/helm/values/*/tfo-uptime-*.yaml; do
+    [[ -e "$f" ]] || continue
+    b="$(basename "$f")"; b="${b#tfo-uptime-}"; b="${b%.yaml}"
+    if [[ "$b" == *-shared ]]; then echo "    ${b%-shared}  (shared)"; else echo "    ${b}  (own)"; fi
+  done | sort -u
+  exit 1
+fi
+
+# Display hosts come from the overlay's ingress blocks (backend first, then
+# frontend) so the banner is always correct for the chosen environment.
+BACKEND_HOST=""; DOMAIN=""
+while IFS= read -r _h; do
+  if [[ -z "${BACKEND_HOST}" ]]; then BACKEND_HOST="${_h}"; else DOMAIN="${_h}"; break; fi
+done < <(grep -E '^[[:space:]]*- host:' "${VALUES_OVERLAY}" | sed -E 's/.*- host:[[:space:]]*//; s/["'"'"']//g; s/[[:space:]]*$//')
+BACKEND_HOST="${BACKEND_HOST:-api-uptime.telemetryflow.id}"
+DOMAIN="${DOMAIN:-uptime.telemetryflow.id}"
 
 EXTRA_ARGS=("$@")
 
@@ -86,7 +122,7 @@ if [[ "${MODE}" == "shared" ]]; then
     if kubectl get svc "${svc}" -n observability >/dev/null 2>&1; then
       echo "    [ok]   ${svc}.observability.svc.cluster.local"
     else
-      echo "    [warn] ${svc} not found in 'observability' — deploy platform-demo first (deploy-demo.sh)."
+      echo "    [warn] ${svc} not found in 'observability' — deploy the platform first (scripts/deploy-${ENVIRONMENT}.sh)."
     fi
   done
   echo ""

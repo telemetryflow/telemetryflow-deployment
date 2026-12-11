@@ -7,6 +7,8 @@
 # if the release is absent — use deploy-uptime.sh for the first install.
 #
 # Thin wrapper over deploy-uptime.sh with MODE=own.
+# Environment = first positional arg (or $ENVIRONMENT, default demo), e.g.:
+#   bash uptime/scripts/update-uptime.sh staging
 # =============================================================================
 set -euo pipefail
 

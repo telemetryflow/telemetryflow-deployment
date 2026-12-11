@@ -6,6 +6,8 @@
 # the release is absent — use deploy-uptime-shared.sh for the first install.
 #
 # Thin wrapper over deploy-uptime.sh with MODE=shared.
+# Environment = first positional arg (or $ENVIRONMENT, default demo), e.g.:
+#   bash uptime/scripts/update-uptime-shared.sh staging
 # =============================================================================
 set -euo pipefail
 

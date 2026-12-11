@@ -1,0 +1,106 @@
+##############################################################################
+# TelemetryFlow Uptime — staging overlay, SHARED mode
+#
+# SHARED: app tier in "telemetryflow"; REUSES the platform datastores in the
+# "observability" namespace (datastores.enabled stays false).
+#
+# Frontend : https://uptime-staging.telemetryflow.id
+# API      : https://api-uptime-staging.telemetryflow.id  (Swagger at /api)
+#
+# Usage:  bash uptime/scripts/deploy-uptime-shared.sh staging
+#
+# WARNING: secrets below are NON-PROD demo-grade and MUST be rotated before
+# external exposure.
+# PUBLIC mirror: secret values are masked (<CHANGE_ME>) — never push real values.
+##############################################################################
+
+
+global:
+  namespace: telemetryflow
+  sharedStoresNamespace: observability
+  environment: staging
+  timezone: Asia/Jakarta
+
+# SHARED mode: reuse the platform datastores (do NOT deploy our own).
+datastores:
+  enabled: false
+
+imagePullSecrets:
+  ecr:
+    enabled: true
+    name: telemetryflow-ecr-secret
+    registry: "647926791418.dkr.ecr.ap-southeast-1.amazonaws.com"
+    username: "AWS"
+    # password: injected via --set at deploy time (deploy-uptime.sh)
+
+backend:
+  replicas: 1
+  image:
+    repository: 647926791418.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-uptime
+    tag: "latest"
+    pullPolicy: Always
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  ingress:
+    enabled: true
+    className: traefik
+    hosts:
+      - host: api-uptime-staging.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+  env:
+    APP_URL: "https://uptime-staging.telemetryflow.id"
+    CORS_ORIGIN: "https://uptime-staging.telemetryflow.id"
+    SWAGGER_ENABLED: "true"
+    SEED_DEMO_DATA: "true"
+
+frontend:
+  replicas: 1
+  image:
+    repository: 647926791418.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-uptime-viz
+    tag: "latest"
+    pullPolicy: Always
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  ingress:
+    enabled: true
+    className: traefik
+    hosts:
+      - host: uptime-staging.telemetryflow.id
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+    tls: []
+  env:
+    TELEMETRYFLOW_DOMAIN: "uptime-staging.telemetryflow.id"
+    TELEMETRYFLOW_API_URL: ""
+
+secrets:
+  create: true
+  backend:
+    name: tfo-uptime-backend-secrets
+    data:
+      POSTGRES_PASSWORD: "<CHANGE_ME>"
+      CLICKHOUSE_PASSWORD: "<CHANGE_ME>"
+      REDIS_PASSWORD: ""
+      VALKEY_PASSWORD: ""
+      BULLMQ_VALKEY_PASSWORD: ""
+      JWT_SECRET: "<CHANGE_ME>"
+      JWT_REFRESH_SECRET: "<CHANGE_ME>"
+      SESSION_SECRET: "<CHANGE_ME>"
+      ENCRYPTION_KEY: "<CHANGE_ME>"
+      MFA_ENCRYPTION_KEY: "<CHANGE_ME>"
+      NOTIFICATION_ENCRYPTION_KEY: "<CHANGE_ME>"
+      LLM_ENCRYPTION_KEY: "<CHANGE_ME>"
+      RECAPTCHA_SECRET_KEY: ""
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      OAUTH_GOOGLE_CLIENT_ID: ""
+      OAUTH_GOOGLE_CLIENT_SECRET: ""
+      OAUTH_GITHUB_CLIENT_ID: ""
+      OAUTH_GITHUB_CLIENT_SECRET: ""
+      SEED_DEFAULT_PASSWORD: "<CHANGE_ME>"
