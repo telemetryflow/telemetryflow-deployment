@@ -1,0 +1,24 @@
+
+TelemetryFlow Uptime ({{ .Chart.AppVersion }}) deployed as release "{{ .Release.Name }}".
+
+  App namespace     : {{ include "uptime.namespace" . }}
+  Shared datastores : namespace "{{ include "uptime.sharedStoresNamespace" . }}" (platform-demo stack — reused, NOT re-deployed)
+
+Endpoints:
+{{- if .Values.frontend.ingress.enabled }}
+  Frontend (Uptime) :{{ range .Values.frontend.ingress.hosts }} https://{{ .host }}{{ end }}
+{{- end }}
+{{- if .Values.backend.ingress.enabled }}
+  Backend API       :{{ range .Values.backend.ingress.hosts }} https://{{ .host }}{{ end }}/api/v2
+  Swagger           :{{ range .Values.backend.ingress.hosts }} https://{{ .host }}{{ end }}/api
+{{- end }}
+
+Verify:
+  kubectl get pods -n {{ include "uptime.namespace" . }}
+  kubectl logs -n {{ include "uptime.namespace" . }} -l app.kubernetes.io/name={{ .Values.backend.name }} -c run-migrations --tail=50
+  kubectl logs -n {{ include "uptime.namespace" . }} -l app.kubernetes.io/name={{ .Values.backend.name }} -c run-seeds --tail=50
+
+NOTE: TFO-Uptime reuses the PostgreSQL / ClickHouse / Redis / Valkey / queue-Valkey
+services already running for platform-demo in the "{{ include "uptime.sharedStoresNamespace" . }}"
+namespace. It writes to its OWN logical database ({{ .Values.backend.env.POSTGRES_DB }})
+and isolated cache/queue DB indexes — the platform-demo data is never touched.

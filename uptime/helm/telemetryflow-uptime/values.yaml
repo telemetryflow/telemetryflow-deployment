@@ -1,0 +1,515 @@
+##############################################################################
+# TelemetryFlow Uptime — base chart values
+#
+# This chart deploys ONLY the TFO-Uptime application tier (NestJS backend +
+# Vue SPA). It reuses the platform-demo datastores (PostgreSQL, ClickHouse,
+# Redis, Valkey, queue-Valkey) already running in the shared "observability"
+# namespace, addressed via cross-namespace DNS:
+#
+#   postgresql.observability.svc.cluster.local:5432
+#   clickhouse.observability.svc.cluster.local:8123
+#   cache-redis.observability.svc.cluster.local:6379
+#   cache-valkey.observability.svc.cluster.local:6379
+#   queue-valkey.observability.svc.cluster.local:6379
+#
+# TFO-Uptime isolates itself from the platform-demo data by using:
+#   - its own PostgreSQL database  : telemetryflow_uptime_db
+#   - its own ClickHouse database  : telemetryflow_uptime_db
+#   - distinct Redis/Valkey DB indexes + cache key prefix (tf:uptime:...)
+#
+# Overlay (env-specific hosts/images/secrets): helm/values/tfo-uptime.yaml
+##############################################################################
+
+nameOverride: ""
+
+global:
+  # Namespace for the Uptime APP tier (backend + frontend).
+  namespace: telemetryflow
+  # Namespace that holds the SHARED datastores (platform-demo stack).
+  sharedStoresNamespace: observability
+  environment: demo
+  timezone: Asia/Jakarta
+  # Pre-existing pull secrets to attach in addition to the chart-created ones.
+  imagePullSecrets: []
+  labels: {}
+
+# Create the app namespace with the release. The shared-stores namespace is NOT
+# managed by this chart.
+namespace:
+  create: true
+
+##############################################################################
+# Image pull secret — backend + viz images come from the private ECR registry.
+# The chart renders the dockerconfigjson secret ONLY when a password is set
+# (injected via --set at deploy time by deploy-uptime.sh). The ECR token
+# expires (~12h), so it is refreshed on every deploy.
+##############################################################################
+imagePullSecrets:
+  ecr:
+    enabled: true
+    name: telemetryflow-ecr-secret
+    registry: "647926791418.dkr.ecr.ap-southeast-1.amazonaws.com"
+    username: "AWS"
+    # password: injected via --set imagePullSecrets.ecr.password=... at deploy time
+
+##############################################################################
+# Backend — NestJS REST API (IAM, Tenancy, Audit, Uptime, Status Page,
+# Alerting, Notifications, AI-Assistant). Listens on :3000, health at /health,
+# API under /api/v2, Swagger at /api.
+##############################################################################
+backend:
+  enabled: true
+  name: tfo-uptime-backend
+  replicas: 1
+
+  image:
+    repository: 647926791418.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-uptime
+    tag: "latest"
+    pullPolicy: Always
+
+  serviceAccount:
+    name: tfo-uptime-backend
+
+  service:
+    type: ClusterIP
+
+  ports:
+    http: 3000
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "2"
+      memory: "2Gi"
+
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 85
+
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: 1
+
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    fsGroup: 1001
+    seccompProfile:
+      type: RuntimeDefault
+
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false
+    runAsNonRoot: true
+    runAsUser: 1001
+    capabilities:
+      drop: ["ALL"]
+
+  ingress:
+    enabled: true
+    className: traefik     # RKE2 bundled controller (matches platform-demo)
+    annotations:
+      nginx.ingress.kubernetes.io/proxy-body-size: "25m"
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+      nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+      # CORS is owned by the app (CORS_ORIGIN) — never duplicate it at ingress.
+    hosts:
+      - host: api-uptime.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []                # TLS terminated upstream (edge LB / Cloudflare)
+
+  initContainers:
+    # Create the Uptime PostgreSQL database if absent (shared PG server, own DB).
+    createDatabase:
+      enabled: true
+      image: postgres:18-alpine
+    # ClickHouse auto-creates its DB in the migration runner — just wait for it.
+    waitForClickHouse:
+      enabled: true
+      image: busybox:1.37
+    runMigrations:
+      enabled: true
+    runSeeds:
+      enabled: true
+
+  livenessProbe:
+    httpGet:
+      path: /health
+      port: 3000
+    initialDelaySeconds: 60
+    periodSeconds: 30
+    timeoutSeconds: 10
+    failureThreshold: 5
+
+  readinessProbe:
+    httpGet:
+      path: /health
+      port: 3000
+    initialDelaySeconds: 30
+    periodSeconds: 15
+    timeoutSeconds: 10
+    failureThreshold: 5
+    successThreshold: 1
+
+  startupProbe:
+    httpGet:
+      path: /health
+      port: 3000
+    initialDelaySeconds: 20
+    periodSeconds: 5
+    failureThreshold: 60   # ~5 min for migrations + seeds on first boot
+
+  nodeSelector:
+    telemetryflow.io/role: workload
+
+  affinity: {}
+  tolerations: []
+
+  # Non-secret runtime config (ConfigMap). Secrets (passwords, JWT, encryption
+  # keys) live under .Values.secrets.backend.data and are injected via secretRef.
+  env:
+    NODE_ENV: "production"
+    PORT: "3000"
+    TZ: "Asia/Jakarta"
+    TRUST_PROXY: ""
+
+    # ── App identity ──────────────────────────────────────────────────────────
+    APP_NAME: "TelemetryFlow Uptime"
+    APP_URL: "https://uptime.telemetryflow.id"
+    SWAGGER_ENABLED: "true"
+    CORS_ORIGIN: "https://uptime.telemetryflow.id"
+
+    # ── PostgreSQL (SHARED server, OWN database) ────────────────────────────────
+    POSTGRES_HOST: "postgresql.observability.svc.cluster.local"
+    POSTGRES_PORT: "5432"
+    POSTGRES_DB: "telemetryflow_uptime_db"
+    POSTGRES_USERNAME: "postgres"
+
+    # ── ClickHouse (SHARED server, OWN database — auto-created by migrator) ──────
+    CLICKHOUSE_HOST: "clickhouse.observability.svc.cluster.local"
+    CLICKHOUSE_PORT: "8123"
+    CLICKHOUSE_DB: "telemetryflow_uptime_db"
+    CLICKHOUSE_USER: "tfo_admin"
+    CLICKHOUSE_DO_NOT_CHOWN: "1"
+    CH_ASYNC_INSERT: "1"
+    CH_WAIT_FOR_ASYNC_INSERT: "1"
+    CH_ASYNC_BUSY_TIMEOUT_MS: "200"
+    CH_ASYNC_MAX_DATA_SIZE: "1000000"
+
+    # ── Redis (SHARED; isolated DB indexes vs platform-demo which uses 0/0/0/1) ──
+    REDIS_HOST: "cache-redis.observability.svc.cluster.local"
+    REDIS_PORT: "6379"
+    REDIS_DB: "4"
+    REDIS_SESSION_DB: "4"
+    REDIS_CACHE_DB: "5"
+    REDIS_QUEUE_DB: "6"
+    REDIS_MAX_MEMORY: "512mb"
+    REDIS_COMMAND_TIMEOUT: "5000"
+    REDIS_CONNECT_TIMEOUT: "10000"
+
+    # ── Valkey (SHARED L2 cache; isolated index + key prefix) ───────────────────
+    VALKEY_HOST: "cache-valkey.observability.svc.cluster.local"
+    VALKEY_PORT: "6379"
+    VALKEY_DB: "2"
+
+    CACHE_L1_ENABLED: "true"
+    CACHE_L2_ENABLED: "true"
+    CACHE_L2_PROVIDER: "valkey"
+    CACHE_KEY_PREFIX: "tf:uptime:cache:"
+    SECRETS_PROVIDER: "env"
+
+    # ── BullMQ (SHARED queue-valkey; isolated DB index vs platform-demo's DB 1) ──
+    BULLMQ_VALKEY_HOST: "queue-valkey.observability.svc.cluster.local"
+    BULLMQ_VALKEY_PORT: "6379"
+    BULLMQ_VALKEY_DB: "3"
+    BULLMQ_CONCURRENCY: "5"
+    QUEUE_ENABLED: "true"
+    QUEUE_ALERTS_CONCURRENCY: "2"
+    QUEUE_NOTIFICATIONS_CONCURRENCY: "1"
+    QUEUE_EVENTS_CONCURRENCY: "3"
+    QUEUE_DLQ_ENABLED: "true"
+
+    # ── JWT / session expiry (secrets injected via secretRef) ───────────────────
+    JWT_ACCESS_EXPIRY: "24h"
+    JWT_REFRESH_EXPIRY: "30d"
+    REGISTRATION_MODE: "invite"
+    DEFAULT_REGION_ID: "00000000-0000-0000-0000-000000000001"
+    DEFAULT_ORGANIZATION_ID: ""
+
+    # ── Uptime checker ──────────────────────────────────────────────────────────
+    UPTIME_CHECKER_INTERVAL_MS: "30000"
+
+    # ── Alerting ────────────────────────────────────────────────────────────────
+    ALERT_SCHEDULER_ENABLED: "true"
+    ALERT_SNAPSHOT_STORAGE_PATH: "storage/alert-snapshots"
+    ALERT_SNAPSHOT_BASE_URL: ""
+    ALERT_SNAPSHOT_RETENTION_DAYS: "30"
+
+    # ── Status-page subscriber captcha (optional; secret key via secretRef) ──────
+    RECAPTCHA_MIN_SCORE: "0.5"
+
+    # ── Notifications / SMTP (disabled on demo — no reachable relay) ────────────
+    SMTP_ENABLED: "false"
+    SMTP_HOST: ""
+    SMTP_PORT: "587"
+    SMTP_SECURE: "false"
+    SMTP_FROM_ADDRESS: "noreply@telemetryflow.id"
+    SMTP_FROM_NAME: "TelemetryFlow Uptime"
+    SMTP_REPLY_TO: "support@telemetryflow.id"
+    SMTP_TLS_REJECT_UNAUTHORIZED: "true"
+    SMTP_ALLOWED_INTERNAL_HOSTS: ""
+
+    # ── AI-Assistant / BYOLLM (encryption key via secretRef) ────────────────────
+    LLM_DEFAULT_RATE_LIMIT: ""
+
+    # ── Database seeding (consumed by the run-seeds init container) ─────────────
+    SEED_DEMO_DATA: "true"
+    SEED_ONLY_MODULES: ""
+
+    # ── Logging (stdout only — k8s collects container logs) ─────────────────────
+    LOGGER_TYPE: "winston"
+    LOG_LEVEL: "info"
+    LOG_PRETTY_PRINT: "false"
+    LOG_FILE_ENABLED: "false"
+
+    # ── Self-telemetry OFF (Uptime does not export OTEL) ────────────────────────
+    OTEL_ENABLED: "false"
+    OTEL_SERVICE_NAME: "telemetryflow-uptime"
+
+##############################################################################
+# Frontend — Vue 3 SPA served by nginx. Same-origin: nginx proxies /api and
+# /ws to the in-cluster backend service, so uptime.telemetryflow.id serves both
+# the SPA and the API (no public api-* DNS strictly required, though one is
+# exposed for Swagger / direct API access).
+##############################################################################
+frontend:
+  enabled: true
+  name: tfo-uptime-viz
+  replicas: 1
+
+  image:
+    repository: 647926791418.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-uptime-viz
+    tag: "latest"
+    pullPolicy: Always
+
+  service:
+    type: ClusterIP
+
+  ports:
+    http: 80
+
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "300m"
+      memory: "256Mi"
+
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: 1
+
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    seccompProfile:
+      type: RuntimeDefault
+
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: false
+    runAsNonRoot: true
+    runAsUser: 1001
+    capabilities:
+      drop: ["ALL"]
+
+  livenessProbe:
+    httpGet:
+      path: /health
+      port: 80
+    initialDelaySeconds: 10
+    periodSeconds: 30
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+  readinessProbe:
+    httpGet:
+      path: /health
+      port: 80
+    initialDelaySeconds: 5
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+  ingress:
+    enabled: true
+    className: traefik
+    annotations:
+      nginx.ingress.kubernetes.io/proxy-body-size: "25m"
+      nginx.ingress.kubernetes.io/proxy-connect-timeout: "30"
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
+      nginx.ingress.kubernetes.io/proxy-send-timeout: "1800"
+    hosts:
+      - host: uptime.telemetryflow.id
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+    tls: []
+
+  nodeSelector:
+    telemetryflow.io/role: workload
+
+  affinity: {}
+  tolerations: []
+
+  # nginx server block — overrides the image default so /api and /ws reach the
+  # in-cluster Uptime backend. security-headers.inc is baked into the image.
+  nginxConfig:
+    serverBlock: |
+      server {
+        listen 80;
+        listen [::]:80;
+        server_name _;
+        root /usr/share/nginx/html;
+        index index.html;
+
+        include /etc/nginx/conf.d/security-headers.inc;
+
+        # Large JWTs (admin/super-admin RBAC) can exceed nginx's default header
+        # buffer; raise request + upstream header buffers so bearer tokens fit.
+        large_client_header_buffers 4 32k;
+        proxy_buffer_size 16k;
+        proxy_buffers 8 16k;
+        proxy_busy_buffers_size 32k;
+
+        location /api/ {
+          proxy_pass http://tfo-uptime-backend.telemetryflow.svc.cluster.local:3000/api/;
+          proxy_http_version 1.1;
+          proxy_set_header Host $host;
+          proxy_set_header X-Real-IP $remote_addr;
+          proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+          proxy_set_header X-Forwarded-Proto $scheme;
+          proxy_connect_timeout 60s;
+          proxy_send_timeout 600s;
+          proxy_read_timeout 600s;
+        }
+
+        location /ws {
+          proxy_pass http://tfo-uptime-backend.telemetryflow.svc.cluster.local:3000/ws;
+          proxy_http_version 1.1;
+          proxy_set_header Upgrade $http_upgrade;
+          proxy_set_header Connection "upgrade";
+          proxy_set_header Host $host;
+          proxy_set_header X-Real-IP $remote_addr;
+          proxy_read_timeout 86400s;
+          proxy_send_timeout 86400s;
+        }
+
+        location / {
+          try_files $uri $uri/ /index.html;
+        }
+
+        location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
+          expires 30d;
+          add_header Cache-Control "public, immutable";
+          access_log off;
+        }
+
+        location /health {
+          access_log off;
+          return 200 "healthy\n";
+          add_header Content-Type text/plain;
+        }
+
+        location ~ /\. {
+          deny all;
+          access_log off;
+          log_not_found off;
+        }
+
+        error_page 404 /index.html;
+      }
+
+  # Runtime config injected into runtime-config.js (browser-exposed; SAFE, never
+  # secret). Empty TELEMETRYFLOW_API_URL = same-origin (nginx proxies /api).
+  env:
+    TELEMETRYFLOW_APP_TITLE: "TelemetryFlow Uptime"
+    TELEMETRYFLOW_APP_CODE: "TFO-Uptime"
+    TELEMETRYFLOW_BRAND_NAME: "TelemetryFlow Uptime"
+    TELEMETRYFLOW_BRAND_TAGLINE: "AI-Powered Uptime Monitoring & Status Pages"
+    TELEMETRYFLOW_DOMAIN: "uptime.telemetryflow.id"
+    TELEMETRYFLOW_API_URL: ""
+    TELEMETRYFLOW_WS_URL: ""
+    TELEMETRYFLOW_BASE_URL: "/"
+    TELEMETRYFLOW_USE_MOCK: "false"
+    TELEMETRYFLOW_REFRESH_INTERVAL: "5000"
+    # Appearance defaults (empty = app built-in defaults)
+    TELEMETRYFLOW_THEME_MODE: "light"
+    TELEMETRYFLOW_COLOR_THEME: "one-dark-pro"
+    TELEMETRYFLOW_COLOR_THEME_DARK: "one-dark-pro"
+    TELEMETRYFLOW_COLOR_THEME_LIGHT: "one-dark-pro"
+    TELEMETRYFLOW_STAT_CARD_THEME: "hero-number"
+    TELEMETRYFLOW_STAT_CARD_GRAPH: "none"
+    # Copyright & links
+    TELEMETRYFLOW_COPYRIGHT_COMPANY: "TelemetryFlow"
+    TELEMETRYFLOW_COPYRIGHT_LEGAL_NAME: "Telemetri Data Indonesia"
+    TELEMETRYFLOW_COPYRIGHT_LICENSE: "Apache 2.0"
+    TELEMETRYFLOW_COPYRIGHT_YEAR: "2026"
+    TELEMETRYFLOW_SHOW_POWERED_BY: "false"
+    TELEMETRYFLOW_LINK_WEBSITE: "https://telemetryflow.id"
+    TELEMETRYFLOW_LINK_DOCS: "https://docs.telemetryflow.id"
+    TELEMETRYFLOW_LINK_SUPPORT: "https://support.telemetryflow.id"
+
+##############################################################################
+# Secrets — rendered only when secrets.create=true. For the demo these carry
+# demo-grade values and MUST be rotated before any external exposure. For prod,
+# set secrets.create=false and inject tfo-uptime-backend-secrets via
+# external-secrets / generate-secrets.sh instead.
+#
+# WARNING: the PUBLIC mirror (github-telemetryflow-deployment) keeps these as
+# placeholders only — never commit real secrets to the public repo.
+##############################################################################
+secrets:
+  create: true
+  backend:
+    name: tfo-uptime-backend-secrets
+    # NOTE: these are PUBLIC-SAFE PLACEHOLDERS. Real values are supplied by the
+    # environment overlay (helm/values/tfo-uptime.yaml) in the PRIVATE repo, or
+    # injected via External Secrets / generate-secrets.sh. Keep this block
+    # placeholder-only so the base chart is identical in the public mirror.
+    data:
+      # Shared-datastore passwords (match the platform-demo stack)
+      POSTGRES_PASSWORD: "<CHANGE_ME>"
+      CLICKHOUSE_PASSWORD: "<CHANGE_ME>"
+      REDIS_PASSWORD: ""
+      VALKEY_PASSWORD: ""
+      BULLMQ_VALKEY_PASSWORD: ""
+      # App crypto — Uptime-specific (DO NOT reuse platform keys).
+      # Generate each with: openssl rand -hex 32
+      JWT_SECRET: "<CHANGE_ME>"
+      JWT_REFRESH_SECRET: "<CHANGE_ME>"
+      SESSION_SECRET: "<CHANGE_ME>"
+      ENCRYPTION_KEY: "<CHANGE_ME>"
+      MFA_ENCRYPTION_KEY: "<CHANGE_ME>"
+      NOTIFICATION_ENCRYPTION_KEY: "<CHANGE_ME>"
+      LLM_ENCRYPTION_KEY: "<CHANGE_ME>"
+      # Optional integrations
+      RECAPTCHA_SECRET_KEY: ""
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      OAUTH_GOOGLE_CLIENT_ID: ""
+      OAUTH_GOOGLE_CLIENT_SECRET: ""
+      OAUTH_GITHUB_CLIENT_ID: ""
+      OAUTH_GITHUB_CLIENT_SECRET: ""
+      # Demo seed admin password (consumed by run-seeds)
+      SEED_DEFAULT_PASSWORD: "<CHANGE_ME>"

@@ -1,0 +1,26 @@
+apiVersion: v2
+name: telemetryflow-uptime
+description: >-
+  TelemetryFlow Uptime (TFO-Uptime) - AI-powered uptime monitoring & status-page
+  platform. Deploys ONLY the Uptime application tier (NestJS backend + Vue SPA);
+  it reuses the platform-demo datastores (PostgreSQL, ClickHouse, Redis, Valkey,
+  queue-Valkey) already running in the shared 'observability' namespace. TFO-Uptime
+  does NOT ingest OTLP telemetry — there is no collector, agent or gRPC ingest port.
+type: application
+version: "2.6.0"
+appVersion: "2.6.0"
+home: https://github.com/telemetryflow
+icon: https://telemetryflow.io/logo.png
+maintainers:
+  - name: TelemetryFlow Team
+    email: support@telemetryflow.id
+keywords:
+  - uptime
+  - status-page
+  - monitoring
+  - synthetics
+  - nestjs
+  - vuejs
+sources:
+  - https://github.com/telemetryflow/telemetryflow-uptime
+dependencies: []
