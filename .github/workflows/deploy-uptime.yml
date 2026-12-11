@@ -1,37 +1,49 @@
 # Deploy Uptime
 #
-# Deploys TelemetryFlow Uptime (TFO-Uptime) to the demo cluster
-# (TFO-PLATFORM-DEMO, AWS EC2 Rancher RKE2). The Uptime app tier runs in the
-# `telemetryflow` namespace and REUSES the platform-demo datastores in the
-# `observability` namespace (PostgreSQL / ClickHouse / Redis / Valkey /
-# queue-Valkey). It does NOT deploy any datastore or collector of its own.
+# Deploys TelemetryFlow Uptime (TFO-Uptime) to ANY environment. The Uptime app
+# tier always runs in the `telemetryflow` namespace; the datastore topology is
+# chosen per run:
+#   own    -> a self-contained datastore stack is deployed alongside the app
+#   shared -> the platform datastores in `observability` are reused
 #
-# Two lanes, selected by the `mode` input:
-#   fresh  -> scripts/deploy-uptime.sh   (helm upgrade --install, data-safe)
-#   update -> scripts/update-uptime.sh   (data-safe upgrade, release must exist)
+# Dimensions, all selected by workflow_dispatch inputs:
+#   environment -> demo | staging | production | eks-staging | eks-production
+#   mode        -> fresh  (deploy-uptime.sh,  helm upgrade --install)
+#                  update (update-uptime.sh, data-safe, release must exist)
+#   topology    -> own | shared
 #
-# Scheduled runs always take the data-safe UPDATE lane.
+# Scheduled runs always deploy `demo` via the data-safe UPDATE/own lane.
 #
-# RUNNER: the demo cluster's API server is reached from on/near the RKE2 node.
-# If it is NOT publicly reachable, run on a self-hosted runner by setting the
-# repo variable DEMO_RUNNER (e.g. "self-hosted,tfo-demo"); else ubuntu-latest.
+# Per-environment kubeconfig: a base64 secret named KUBE_CONFIG_<ENV>, where
+# <ENV> is the environment upper-cased with '-' -> '_'. Examples:
+#   demo           -> KUBE_CONFIG_DEMO
+#   staging        -> KUBE_CONFIG_STAGING
+#   production     -> KUBE_CONFIG_PRODUCTION
+#   eks-staging    -> KUBE_CONFIG_EKS_STAGING
+#   eks-production -> KUBE_CONFIG_EKS_PRODUCTION
 #
-# Required (Settings > Environments > demo, or repo secrets):
-#   KUBE_CONFIG_DEMO                             base64-encoded kubeconfig
-#   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY    ECR pull token (refreshed each run)
+# RUNNER: set repo var UPTIME_RUNNER (or legacy DEMO_RUNNER) to a self-hosted
+# label when the target API server is not publicly reachable; else ubuntu-latest.
+#
+# Also required: AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (ECR pull, refreshed each run).
 
 name: Deploy Uptime
 
 on:
   workflow_dispatch:
     inputs:
+      environment:
+        description: "Target environment"
+        type: choice
+        options: [demo, staging, production, eks-staging, eks-production]
+        default: demo
       mode:
         description: "Deploy lane"
         type: choice
         options: [fresh, update]
         default: fresh
       topology:
-        description: "own = self-contained datastores in telemetryflow; shared = reuse platform-demo stores"
+        description: "own = self-contained datastores in telemetryflow; shared = reuse platform stores"
         type: choice
         options: [own, shared]
         default: own
@@ -40,11 +52,11 @@ on:
         type: string
         default: ""
   schedule:
-    # 02:30 WIB (19:30 UTC) daily — data-safe UPDATE refresh (30 min after demo).
+    # 02:30 WIB (19:30 UTC) daily — data-safe UPDATE refresh of demo (30 min after demo platform).
     - cron: "30 19 * * *"
 
 concurrency:
-  group: deploy-uptime
+  group: deploy-uptime-${{ github.event.inputs.environment || 'demo' }}
   cancel-in-progress: false
 
 permissions:
@@ -55,16 +67,14 @@ env:
   VALUES_BASE: helm/tfo-uptime/values.yaml
   RELEASE_NAME: telemetryflow-uptime
   NAMESPACE: telemetryflow
-  ENVIRONMENT: demo
   AWS_REGION: ap-southeast-1
 
 jobs:
   deploy:
-    name: Deploy Uptime to Demo
-    runs-on: ${{ vars.DEMO_RUNNER || 'ubuntu-latest' }}
+    name: Deploy Uptime (${{ github.event.inputs.environment || 'demo' }})
+    runs-on: ${{ vars.UPTIME_RUNNER || vars.DEMO_RUNNER || 'ubuntu-latest' }}
     environment:
-      name: demo
-      url: https://uptime.telemetryflow.id
+      name: ${{ github.event.inputs.environment || 'demo' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -72,24 +82,33 @@ jobs:
         id: lane
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
-            MODE="update"
-            TOPOLOGY="own"
+            ENVIRONMENT="demo"; MODE="update"; TOPOLOGY="own"
           else
+            ENVIRONMENT="${{ github.event.inputs.environment }}"
             MODE="${{ github.event.inputs.mode }}"
             TOPOLOGY="${{ github.event.inputs.topology }}"
           fi
+          [ -z "$ENVIRONMENT" ] && ENVIRONMENT="demo"
           [ -z "$TOPOLOGY" ] && TOPOLOGY="own"
+          [ -z "$MODE" ] && MODE="fresh"
+          # Secret suffix: UPPER, '-' -> '_'  (eks-staging -> EKS_STAGING)
+          ENV_SECRET="$(echo "$ENVIRONMENT" | tr '[:lower:]-' '[:upper:]_')"
           if [ "$TOPOLOGY" = "shared" ]; then
             OVERLAY="helm/values/${ENVIRONMENT}/tfo-uptime-${ENVIRONMENT}-shared.yaml"
           else
             OVERLAY="helm/values/${ENVIRONMENT}/tfo-uptime-${ENVIRONMENT}.yaml"
           fi
+          if [ ! -f "$OVERLAY" ]; then
+            echo "::error::no $TOPOLOGY-mode overlay for '$ENVIRONMENT' ($OVERLAY)"; exit 1
+          fi
           {
+            echo "environment=$ENVIRONMENT"
+            echo "env_secret=$ENV_SECRET"
             echo "mode=$MODE"
             echo "topology=$TOPOLOGY"
             echo "overlay=$OVERLAY"
           } >> "$GITHUB_OUTPUT"
-          echo "==> uptime lane: mode=$MODE topology=$TOPOLOGY overlay=$OVERLAY"
+          echo "==> uptime lane: env=$ENVIRONMENT mode=$MODE topology=$TOPOLOGY overlay=$OVERLAY"
 
       - name: Set up Helm
         uses: azure/setup-helm@v4
@@ -109,9 +128,15 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Configure kubeconfig
+        env:
+          KUBE_B64: ${{ secrets[format('KUBE_CONFIG_{0}', steps.lane.outputs.env_secret)] }}
         run: |
+          if [ -z "$KUBE_B64" ]; then
+            echo "::error::missing secret KUBE_CONFIG_${{ steps.lane.outputs.env_secret }} for environment '${{ steps.lane.outputs.environment }}'"
+            exit 1
+          fi
           mkdir -p "$HOME/.kube"
-          echo "${{ secrets.KUBE_CONFIG_DEMO }}" | base64 -d > "$HOME/.kube/config"
+          echo "$KUBE_B64" | base64 -d > "$HOME/.kube/config"
           chmod 600 "$HOME/.kube/config"
           echo "==> Context: $(kubectl config current-context 2>/dev/null || echo unknown)"
 
@@ -126,17 +151,17 @@ jobs:
             --set imagePullSecrets.ecr.password=precheck > /dev/null
           echo "==> uptime precheck OK"
 
-      - name: Deploy (${{ steps.lane.outputs.mode }} / ${{ steps.lane.outputs.topology }})
+      - name: Deploy (${{ steps.lane.outputs.environment }} / ${{ steps.lane.outputs.mode }} / ${{ steps.lane.outputs.topology }})
         env:
           DEPLOY_EXTRA_ARGS: ${{ github.event.inputs.extra_args }}
-          MODE: ${{ steps.lane.outputs.topology }}
+          ENVIRONMENT: ${{ steps.lane.outputs.environment }}
         run: |
           export ECR_PASSWORD="$(aws ecr get-login-password --region "$AWS_REGION")"
           case "${{ steps.lane.outputs.mode }}:${{ steps.lane.outputs.topology }}" in
-            fresh:own)     bash uptime/scripts/deploy-uptime.sh ${DEPLOY_EXTRA_ARGS:-} ;;
-            fresh:shared)  bash uptime/scripts/deploy-uptime-shared.sh ${DEPLOY_EXTRA_ARGS:-} ;;
-            update:own)    bash uptime/scripts/update-uptime.sh ${DEPLOY_EXTRA_ARGS:-} ;;
-            update:shared) bash uptime/scripts/update-uptime-shared.sh ${DEPLOY_EXTRA_ARGS:-} ;;
+            fresh:own)     bash uptime/scripts/deploy-uptime.sh        "$ENVIRONMENT" ${DEPLOY_EXTRA_ARGS:-} ;;
+            fresh:shared)  bash uptime/scripts/deploy-uptime-shared.sh "$ENVIRONMENT" ${DEPLOY_EXTRA_ARGS:-} ;;
+            update:own)    bash uptime/scripts/update-uptime.sh        "$ENVIRONMENT" ${DEPLOY_EXTRA_ARGS:-} ;;
+            update:shared) bash uptime/scripts/update-uptime-shared.sh "$ENVIRONMENT" ${DEPLOY_EXTRA_ARGS:-} ;;
             *) echo "::error::unknown lane '${{ steps.lane.outputs.mode }}:${{ steps.lane.outputs.topology }}'"; exit 1 ;;
           esac
 

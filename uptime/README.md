@@ -110,12 +110,13 @@ helm/
 │       ├── frontend.yaml                # nginx CM + env CM + Svc + Deploy + Ingress + PDB
 │       ├── datastores.yaml              # OWN mode: PG/CH/Redis/Valkey/queue-Valkey StatefulSets (datastores.enabled)
 │       └── NOTES.txt
-└── values/
-    └── demo/
-        ├── tfo-uptime-demo.yaml         # OWN mode overlay (own datastores)
-        └── tfo-uptime-demo-shared.yaml  # SHARED mode overlay (reuse platform-demo stores)
-                                         # add staging/production as
-                                         # values/<env>/tfo-uptime-<env>[-shared].yaml
+└── values/                             # one folder per environment, OWN + SHARED each
+    ├── demo/            tfo-uptime-demo.yaml            + tfo-uptime-demo-shared.yaml
+    ├── staging/         tfo-uptime-staging.yaml         + tfo-uptime-staging-shared.yaml
+    ├── production/      tfo-uptime-production.yaml      + tfo-uptime-production-shared.yaml
+    ├── eks-staging/     tfo-uptime-eks-staging.yaml     + tfo-uptime-eks-staging-shared.yaml
+    └── eks-production/  tfo-uptime-eks-production.yaml  + tfo-uptime-eks-production-shared.yaml
+                                         # add more as values/<env>/tfo-uptime-<env>[-shared].yaml
 
 uptime/
 ├── README.md
@@ -129,52 +130,70 @@ uptime/
 
 Per-environment overlays follow the platform convention
 (`helm/values/<env>/tfo-uptime-<env>.yaml` for own, `…-<env>-shared.yaml` for
-shared). The scripts resolve the overlay from `ENVIRONMENT` (default `demo`) and
-`MODE` (own/shared), so adding a new environment is just dropping in its files.
+shared). The scripts resolve the overlay from the environment (first positional
+arg, or `ENVIRONMENT`, default `demo`) and `MODE` (own/shared), so adding a new
+environment is just dropping in its two files.
+
+| Environment | Ingress | StorageClass | TLS | Secrets | Frontend / API host |
+| --- | --- | --- | --- | --- | --- |
+| `demo` | traefik | default | upstream | chart-managed | `uptime` / `api-uptime` |
+| `staging` | traefik | default | upstream | chart-managed | `uptime-staging` / `api-uptime-staging` |
+| `production` | traefik | default | `secretName` | ESO/Vault (`create:false`) | `uptime-prod` / `api-uptime-prod` |
+| `eks-staging` | nginx | `gp3` | upstream | chart-managed | `uptime-eks-staging` / `api-uptime-eks-staging` |
+| `eks-production` | nginx | `gp3` | `secretName` | ESO/Vault (`create:false`) | `uptime-eks` / `api-uptime-eks` |
+
+All hosts are under `telemetryflow.id` and are editable in each overlay. (Note:
+`demo` currently owns the clean `uptime.telemetryflow.id`; `production` uses
+`uptime-prod` to avoid a collision — swap them when demo is retired.)
 
 CI workflow: [`.github/workflows/deploy-uptime.yml`](../.github/workflows/deploy-uptime.yml)
-(`workflow_dispatch` inputs: `mode` fresh/update × `topology` own/shared, plus a
-daily data-safe own `update`).
+(`workflow_dispatch` inputs: `environment` × `mode` fresh/update × `topology`
+own/shared, plus a daily data-safe demo own `update`). Each environment needs a
+base64 kubeconfig secret `KUBE_CONFIG_<ENV>` (e.g. `KUBE_CONFIG_EKS_STAGING`).
 
 ---
 
 ## Deploy
 
-Prereqs: `kubectl` pointed at the demo cluster, `helm`, and (for the ECR token)
-`aws` CLI or an injected `ECR_PASSWORD`. In **shared** mode, deploy
-**platform-demo first** so the shared datastores exist; **own** mode has no such
+Prereqs: `kubectl` pointed at the target cluster, `helm`, and (for the ECR token)
+`aws` CLI or an injected `ECR_PASSWORD`. In **shared** mode, deploy the
+**platform first** so the shared datastores exist; **own** mode has no such
 dependency.
+
+The environment is the **first positional argument** (default `demo`); `MODE` is
+chosen by which script you run (own vs `-shared`).
 
 ```bash
 # OWN resources (self-contained datastore stack in telemetryflow)
-bash uptime/scripts/deploy-uptime.sh
-bash uptime/scripts/update-uptime.sh            # data-safe upgrade
+bash uptime/scripts/deploy-uptime.sh                     # demo
+bash uptime/scripts/deploy-uptime.sh staging
+bash uptime/scripts/update-uptime.sh staging             # data-safe upgrade
 
-# SHARED resources (reuse platform-demo datastores)
-bash uptime/scripts/deploy-uptime-shared.sh
-bash uptime/scripts/update-uptime-shared.sh     # data-safe upgrade
+# SHARED resources (reuse the platform datastores)
+bash uptime/scripts/deploy-uptime-shared.sh demo
+bash uptime/scripts/update-uptime-shared.sh demo         # data-safe upgrade
 
-# Preview / pin tags / pick environment
-bash uptime/scripts/deploy-uptime.sh --dry-run
-bash uptime/scripts/deploy-uptime.sh --set backend.image.tag=2.6.0 --set frontend.image.tag=2.6.0
+# Other environments
+bash uptime/scripts/deploy-uptime.sh production
+bash uptime/scripts/deploy-uptime.sh eks-staging
+bash uptime/scripts/deploy-uptime.sh eks-production
+
+# Preview / pin tags (env still first)
+bash uptime/scripts/deploy-uptime.sh staging --dry-run
+bash uptime/scripts/deploy-uptime.sh staging --set backend.image.tag=2.6.0 --set frontend.image.tag=2.6.0
+
+# ENVIRONMENT= env var still works instead of the positional arg
 ENVIRONMENT=staging bash uptime/scripts/deploy-uptime-shared.sh
 ```
 
-Equivalent raw Helm:
+Equivalent raw Helm (swap the overlay for the target environment/mode):
 
 ```bash
 helm upgrade --install telemetryflow-uptime helm/tfo-uptime \
   -f helm/tfo-uptime/values.yaml \
-  -f helm/values/demo/tfo-uptime-demo.yaml \
+  -f helm/values/staging/tfo-uptime-staging.yaml \
   -n telemetryflow --create-namespace \
   --set imagePullSecrets.ecr.password="$(aws ecr get-login-password --region ap-southeast-1)"
-```
-
-Select a different environment with the `ENVIRONMENT` variable (resolves
-`helm/values/<env>/tfo-uptime-<env>.yaml`):
-
-```bash
-ENVIRONMENT=staging bash uptime/scripts/deploy-uptime.sh
 ```
 
 ### First-boot init order (backend pod)
@@ -210,11 +229,13 @@ kubectl logs -n telemetryflow -l app.kubernetes.io/name=tfo-uptime-backend -c ru
 
 ## Secrets
 
-- Demo deploys use chart-managed secrets (`secrets.create: true`) with
-  **demo-grade** values in `helm/values/demo/tfo-uptime-demo*.yaml` — **rotate before any
-  external exposure**. The shared-store passwords match the platform-demo stack;
-  the app crypto keys are Uptime-specific (not the platform's keys).
-- For production: set `secrets.create: false` and inject
-  `tfo-uptime-backend-secrets` via External Secrets / `generate-secrets.sh`.
+- Non-prod (`demo`, `staging`, `eks-staging`) use chart-managed secrets
+  (`secrets.create: true`) with **demo-grade** values — **rotate before any
+  external exposure**. The shared-store passwords match the platform stack; the
+  app crypto keys are Uptime-specific (not the platform's keys).
+- `production` and `eks-production` set `secrets.create: false` (parity with the
+  platform production overlay). Provision `tfo-uptime-backend-secrets` — which in
+  **own** mode also carries the datastore `POSTGRES_PASSWORD` / `CLICKHOUSE_PASSWORD`
+  — via External Secrets / Vault / `generate-secrets.sh` **before** deploying.
 - The **public** mirror (`github-telemetryflow-deployment`) keeps every secret as
   a placeholder — never push real values there.
