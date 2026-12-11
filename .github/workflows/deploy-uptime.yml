@@ -46,11 +46,12 @@ permissions:
   contents: read
 
 env:
-  CHART: uptime/helm/telemetryflow-uptime
-  VALUES_BASE: uptime/helm/telemetryflow-uptime/values.yaml
-  VALUES_OVERLAY: uptime/helm/values/tfo-uptime.yaml
+  CHART: helm/tfo-uptime
+  VALUES_BASE: helm/tfo-uptime/values.yaml
+  VALUES_OVERLAY: helm/values/demo/tfo-uptime-demo.yaml
   RELEASE_NAME: telemetryflow-uptime
   NAMESPACE: telemetryflow
+  ENVIRONMENT: demo
   AWS_REGION: ap-southeast-1
 
 jobs:

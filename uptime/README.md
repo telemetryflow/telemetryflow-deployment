@@ -48,28 +48,41 @@ are reused, each with a dedicated database / DB index / key prefix.
 
 ## Layout
 
+The chart and env values live in the **centralized** repo-level `helm/` folder
+(alongside `helm/telemetryflow`, `helm/tfo-agent`, `helm/tfo-collector`); the
+bash scripts and docs stay under `uptime/`.
+
 ```
+helm/
+├── tfo-uptime/                          # the chart (app tier only)
+│   ├── Chart.yaml                       # name: tfo-uptime
+│   ├── values.yaml                      # base defaults (cross-ns wiring, env, placeholder secrets)
+│   └── templates/
+│       ├── _helpers.tpl
+│       ├── namespace.yaml
+│       ├── image-pull-secrets.yaml      # ECR dockerconfigjson (token at deploy)
+│       ├── secrets.yaml                 # tfo-uptime-backend-secrets
+│       ├── backend.yaml                 # SA + Svc + env CM + Deploy + Ingress + HPA + PDB
+│       ├── frontend.yaml                # nginx CM + env CM + Svc + Deploy + Ingress + PDB
+│       └── NOTES.txt
+└── values/
+    └── demo/
+        └── tfo-uptime-demo.yaml         # demo overlay (hosts, images, secrets)
+                                         # add staging/production as
+                                         # values/<env>/tfo-uptime-<env>.yaml
+
 uptime/
 ├── README.md
 ├── .env.example                         # placeholder env (public-safe)
-├── helm/
-│   ├── telemetryflow-uptime/            # the chart (app tier only)
-│   │   ├── Chart.yaml
-│   │   ├── values.yaml                  # base defaults (cross-ns wiring, env)
-│   │   └── templates/
-│   │       ├── _helpers.tpl
-│   │       ├── namespace.yaml
-│   │       ├── image-pull-secrets.yaml  # ECR dockerconfigjson (token at deploy)
-│   │       ├── secrets.yaml             # tfo-uptime-backend-secrets
-│   │       ├── backend.yaml             # SA + Svc + env CM + Deploy + Ingress + HPA + PDB
-│   │       ├── frontend.yaml            # nginx CM + env CM + Svc + Deploy + Ingress + PDB
-│   │       └── NOTES.txt
-│   └── values/
-│       └── tfo-uptime.yaml              # demo overlay (hosts, images, secrets)
 └── scripts/
-    ├── deploy-uptime.sh                 # helm upgrade --install (fresh)
+    ├── deploy-uptime.sh                 # helm upgrade --install (fresh); ENVIRONMENT selects overlay
     └── update-uptime.sh                 # data-safe upgrade (release must exist)
 ```
+
+Per-environment overlays follow the platform convention
+(`helm/values/<env>/tfo-uptime-<env>.yaml`). The scripts resolve the overlay
+from `ENVIRONMENT` (default `demo`), so adding a new environment is just
+dropping in its values file.
 
 CI workflow: [`.github/workflows/deploy-uptime.yml`](../.github/workflows/deploy-uptime.yml)
 (`workflow_dispatch` lanes `fresh`/`update`, plus a daily data-safe `update`).
@@ -99,11 +112,18 @@ bash uptime/scripts/update-uptime.sh
 Equivalent raw Helm:
 
 ```bash
-helm upgrade --install telemetryflow-uptime uptime/helm/telemetryflow-uptime \
-  -f uptime/helm/telemetryflow-uptime/values.yaml \
-  -f uptime/helm/values/tfo-uptime.yaml \
+helm upgrade --install telemetryflow-uptime helm/tfo-uptime \
+  -f helm/tfo-uptime/values.yaml \
+  -f helm/values/demo/tfo-uptime-demo.yaml \
   -n telemetryflow --create-namespace \
   --set imagePullSecrets.ecr.password="$(aws ecr get-login-password --region ap-southeast-1)"
+```
+
+Select a different environment with the `ENVIRONMENT` variable (resolves
+`helm/values/<env>/tfo-uptime-<env>.yaml`):
+
+```bash
+ENVIRONMENT=staging bash uptime/scripts/deploy-uptime.sh
 ```
 
 ### First-boot init order (backend pod)
