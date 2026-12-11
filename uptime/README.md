@@ -1,34 +1,78 @@
 # TelemetryFlow Uptime — Deployment (`uptime.telemetryflow.id`)
 
 Deploys **TFO-Uptime** (the AI-powered uptime-monitoring & status-page product,
-repo `telemetryflow-uptime`) onto the **TFO-PLATFORM-DEMO** RKE2 cluster,
-**sharing** the datastores already running for `platform-demo`.
+repo `telemetryflow-uptime`) onto the **TFO-PLATFORM-DEMO** RKE2 cluster.
 
-This is a sibling of the platform-demo deployment: same cluster, same ECR
-registry, same ingress/TLS posture — but it deploys **only the Uptime
-application tier** (NestJS backend + Vue SPA). TFO-Uptime does **not** ingest
-OTLP telemetry, so there is no collector, agent, or gRPC ingest port.
+Sibling of the platform-demo deployment: same cluster, same ECR registry, same
+ingress/TLS posture. The app tier (NestJS backend + Vue SPA) runs in the
+`telemetryflow` namespace. The backend ingress + resource sizing mirror the
+platform **tfo-backend**; the frontend mirrors **tfo-viz**. TFO-Uptime does
+**not** ingest OTLP telemetry, so there is no collector, agent, or gRPC port.
+
+## Two topologies (modes)
+
+| Mode | What it deploys | Datastores | Use |
+|------|-----------------|-----------|-----|
+| **shared** | app tier only | reuses platform-demo stores in `observability` (own DB / indexes) | lowest cost; needs platform-demo up |
+| **own** | app tier **+** its own datastore stack | PostgreSQL/ClickHouse/Redis/Valkey/queue-Valkey in `telemetryflow` | self-contained; no dependency on platform-demo |
+
+The mode is chosen by the overlay + script:
+
+| | deploy (fresh) | update (data-safe) | overlay |
+|-|----------------|--------------------|---------|
+| **shared** | `deploy-uptime-shared.sh` | `update-uptime-shared.sh` | `helm/values/<env>/tfo-uptime-<env>-shared.yaml` |
+| **own** | `deploy-uptime.sh` | `update-uptime.sh` | `helm/values/<env>/tfo-uptime-<env>.yaml` |
+
+Both modes use the same chart (`helm/tfo-uptime`) and release
+(`telemetryflow-uptime`) in the `telemetryflow` namespace — they are mutually
+exclusive deployments of that release, toggled by `datastores.enabled`.
 
 ---
 
 ## Topology
 
+### Shared mode
+
+```mermaid
+flowchart LR
+  subgraph tns["namespace: telemetryflow (app tier)"]
+    viz["tfo-uptime-viz<br/>Vue + nginx<br/>uptime.telemetryflow.id"]
+    be["tfo-uptime-backend<br/>NestJS :3000<br/>api-uptime.telemetryflow.id"]
+    viz -->|"/api, /ws (same-origin proxy)"| be
+  end
+  subgraph ons["namespace: observability (platform-demo — shared)"]
+    pg[("postgresql :5432")]
+    ch[("clickhouse :8123 / :9000")]
+    rd[("cache-redis :6379")]
+    vk[("cache-valkey :6379")]
+    qv[("queue-valkey :6379")]
+  end
+  be -->|own DB telemetryflow_uptime_db| pg
+  be -->|own DB telemetryflow_uptime_db| ch
+  be -->|DB idx 4/5/6| rd
+  be -->|DB idx 2| vk
+  be -->|BullMQ DB idx 3| qv
 ```
-                         TFO-PLATFORM-DEMO (RKE2, AWS EC2)
-┌──────────────────────────────────────────────────────────────────────────┐
-│ namespace: telemetryflow            │ namespace: observability (platform-demo)│
-│  ┌────────────────────────────┐     │  ┌──────────────┐  ┌───────────────┐  │
-│  │ tfo-uptime-viz  (Vue+nginx)│     │  │ postgresql   │  │ clickhouse    │  │
-│  │   uptime.telemetryflow.id  │     │  │  :5432       │  │  :8123/:9000  │  │
-│  └─────────────┬──────────────┘     │  └──────────────┘  └───────────────┘  │
-│        /api,/ws │ (same-origin proxy)│  ┌──────────────┐  ┌───────────────┐  │
-│  ┌─────────────▼──────────────┐     │  │ cache-redis  │  │ cache-valkey  │  │
-│  │ tfo-uptime-backend (Nest)  │────▶│  │  :6379       │  │  :6379        │  │
-│  │   api-uptime.telemetryflow │     │  └──────────────┘  ┌───────────────┐  │
-│  │   :3000  (/api/v2, /api)   │────▶│      (shared)      │ queue-valkey  │  │
-│  └────────────────────────────┘     │                    │  :6379        │  │
-│                                      │                    └───────────────┘  │
-└──────────────────────────────────────────────────────────────────────────┘
+
+### Own-resources mode
+
+```mermaid
+flowchart LR
+  subgraph tns["namespace: telemetryflow (self-contained)"]
+    viz["tfo-uptime-viz<br/>Vue + nginx<br/>uptime.telemetryflow.id"]
+    be["tfo-uptime-backend<br/>NestJS :3000<br/>api-uptime.telemetryflow.id"]
+    viz -->|"/api, /ws (same-origin proxy)"| be
+    pg[("tfo-uptime-postgres :5432")]
+    ch[("tfo-uptime-clickhouse :8123 / :9000")]
+    rd[("tfo-uptime-redis :6379")]
+    vk[("tfo-uptime-valkey :6379")]
+    qv[("tfo-uptime-queue-valkey :6379")]
+    be --> pg
+    be --> ch
+    be --> rd
+    be --> vk
+    be --> qv
+  end
 ```
 
 ### Resource sharing — what is reused vs. isolated
@@ -54,9 +98,9 @@ bash scripts and docs stay under `uptime/`.
 
 ```
 helm/
-├── tfo-uptime/                          # the chart (app tier only)
+├── tfo-uptime/                          # the chart (app tier + optional own datastores)
 │   ├── Chart.yaml                       # name: tfo-uptime
-│   ├── values.yaml                      # base defaults (cross-ns wiring, env, placeholder secrets)
+│   ├── values.yaml                      # base defaults (shared-mode wiring, datastores block, placeholder secrets)
 │   └── templates/
 │       ├── _helpers.tpl
 │       ├── namespace.yaml
@@ -64,49 +108,56 @@ helm/
 │       ├── secrets.yaml                 # tfo-uptime-backend-secrets
 │       ├── backend.yaml                 # SA + Svc + env CM + Deploy + Ingress + HPA + PDB
 │       ├── frontend.yaml                # nginx CM + env CM + Svc + Deploy + Ingress + PDB
+│       ├── datastores.yaml              # OWN mode: PG/CH/Redis/Valkey/queue-Valkey StatefulSets (datastores.enabled)
 │       └── NOTES.txt
 └── values/
     └── demo/
-        └── tfo-uptime-demo.yaml         # demo overlay (hosts, images, secrets)
+        ├── tfo-uptime-demo.yaml         # OWN mode overlay (own datastores)
+        └── tfo-uptime-demo-shared.yaml  # SHARED mode overlay (reuse platform-demo stores)
                                          # add staging/production as
-                                         # values/<env>/tfo-uptime-<env>.yaml
+                                         # values/<env>/tfo-uptime-<env>[-shared].yaml
 
 uptime/
 ├── README.md
 ├── .env.example                         # placeholder env (public-safe)
 └── scripts/
-    ├── deploy-uptime.sh                 # helm upgrade --install (fresh); ENVIRONMENT selects overlay
-    └── update-uptime.sh                 # data-safe upgrade (release must exist)
+    ├── deploy-uptime.sh                 # fresh install, OWN mode (MODE/ENVIRONMENT-aware core)
+    ├── deploy-uptime-shared.sh          # fresh install, SHARED mode
+    ├── update-uptime.sh                 # data-safe upgrade, OWN mode
+    └── update-uptime-shared.sh          # data-safe upgrade, SHARED mode
 ```
 
 Per-environment overlays follow the platform convention
-(`helm/values/<env>/tfo-uptime-<env>.yaml`). The scripts resolve the overlay
-from `ENVIRONMENT` (default `demo`), so adding a new environment is just
-dropping in its values file.
+(`helm/values/<env>/tfo-uptime-<env>.yaml` for own, `…-<env>-shared.yaml` for
+shared). The scripts resolve the overlay from `ENVIRONMENT` (default `demo`) and
+`MODE` (own/shared), so adding a new environment is just dropping in its files.
 
 CI workflow: [`.github/workflows/deploy-uptime.yml`](../.github/workflows/deploy-uptime.yml)
-(`workflow_dispatch` lanes `fresh`/`update`, plus a daily data-safe `update`).
+(`workflow_dispatch` inputs: `mode` fresh/update × `topology` own/shared, plus a
+daily data-safe own `update`).
 
 ---
 
 ## Deploy
 
 Prereqs: `kubectl` pointed at the demo cluster, `helm`, and (for the ECR token)
-`aws` CLI or an injected `ECR_PASSWORD`. Deploy **platform-demo first** so the
-shared datastores exist.
+`aws` CLI or an injected `ECR_PASSWORD`. In **shared** mode, deploy
+**platform-demo first** so the shared datastores exist; **own** mode has no such
+dependency.
 
 ```bash
-# Fresh install (helm upgrade --install, data-safe)
+# OWN resources (self-contained datastore stack in telemetryflow)
 bash uptime/scripts/deploy-uptime.sh
+bash uptime/scripts/update-uptime.sh            # data-safe upgrade
 
-# Preview only
+# SHARED resources (reuse platform-demo datastores)
+bash uptime/scripts/deploy-uptime-shared.sh
+bash uptime/scripts/update-uptime-shared.sh     # data-safe upgrade
+
+# Preview / pin tags / pick environment
 bash uptime/scripts/deploy-uptime.sh --dry-run
-
-# Pin an image tag
 bash uptime/scripts/deploy-uptime.sh --set backend.image.tag=2.6.0 --set frontend.image.tag=2.6.0
-
-# Update an existing release
-bash uptime/scripts/update-uptime.sh
+ENVIRONMENT=staging bash uptime/scripts/deploy-uptime-shared.sh
 ```
 
 Equivalent raw Helm:
@@ -160,7 +211,7 @@ kubectl logs -n telemetryflow -l app.kubernetes.io/name=tfo-uptime-backend -c ru
 ## Secrets
 
 - Demo deploys use chart-managed secrets (`secrets.create: true`) with
-  **demo-grade** values in `helm/values/tfo-uptime.yaml` — **rotate before any
+  **demo-grade** values in `helm/values/demo/tfo-uptime-demo*.yaml` — **rotate before any
   external exposure**. The shared-store passwords match the platform-demo stack;
   the app crypto keys are Uptime-specific (not the platform's keys).
 - For production: set `secrets.create: false` and inject

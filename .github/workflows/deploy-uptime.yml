@@ -30,6 +30,11 @@ on:
         type: choice
         options: [fresh, update]
         default: fresh
+      topology:
+        description: "own = self-contained datastores in telemetryflow; shared = reuse platform-demo stores"
+        type: choice
+        options: [own, shared]
+        default: own
       extra_args:
         description: "Extra helm args (optional), e.g. --set backend.image.tag=2.6.0"
         type: string
@@ -48,7 +53,6 @@ permissions:
 env:
   CHART: helm/tfo-uptime
   VALUES_BASE: helm/tfo-uptime/values.yaml
-  VALUES_OVERLAY: helm/values/demo/tfo-uptime-demo.yaml
   RELEASE_NAME: telemetryflow-uptime
   NAMESPACE: telemetryflow
   ENVIRONMENT: demo
@@ -69,11 +73,23 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
             MODE="update"
+            TOPOLOGY="own"
           else
             MODE="${{ github.event.inputs.mode }}"
+            TOPOLOGY="${{ github.event.inputs.topology }}"
           fi
-          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
-          echo "==> uptime lane: $MODE"
+          [ -z "$TOPOLOGY" ] && TOPOLOGY="own"
+          if [ "$TOPOLOGY" = "shared" ]; then
+            OVERLAY="helm/values/${ENVIRONMENT}/tfo-uptime-${ENVIRONMENT}-shared.yaml"
+          else
+            OVERLAY="helm/values/${ENVIRONMENT}/tfo-uptime-${ENVIRONMENT}.yaml"
+          fi
+          {
+            echo "mode=$MODE"
+            echo "topology=$TOPOLOGY"
+            echo "overlay=$OVERLAY"
+          } >> "$GITHUB_OUTPUT"
+          echo "==> uptime lane: mode=$MODE topology=$TOPOLOGY overlay=$OVERLAY"
 
       - name: Set up Helm
         uses: azure/setup-helm@v4
@@ -100,23 +116,28 @@ jobs:
           echo "==> Context: $(kubectl config current-context 2>/dev/null || echo unknown)"
 
       - name: Precheck (lint + template)
+        env:
+          OVERLAY: ${{ steps.lane.outputs.overlay }}
         run: |
           kubectl cluster-info | head -1
-          helm lint "$CHART" -f "$VALUES_BASE" -f "$VALUES_OVERLAY" || true
+          helm lint "$CHART" -f "$VALUES_BASE" -f "$OVERLAY" || true
           helm template "$RELEASE_NAME" "$CHART" --namespace "$NAMESPACE" \
-            -f "$VALUES_BASE" -f "$VALUES_OVERLAY" \
+            -f "$VALUES_BASE" -f "$OVERLAY" \
             --set imagePullSecrets.ecr.password=precheck > /dev/null
           echo "==> uptime precheck OK"
 
-      - name: Deploy (${{ steps.lane.outputs.mode }})
+      - name: Deploy (${{ steps.lane.outputs.mode }} / ${{ steps.lane.outputs.topology }})
         env:
           DEPLOY_EXTRA_ARGS: ${{ github.event.inputs.extra_args }}
+          MODE: ${{ steps.lane.outputs.topology }}
         run: |
           export ECR_PASSWORD="$(aws ecr get-login-password --region "$AWS_REGION")"
-          case "${{ steps.lane.outputs.mode }}" in
-            fresh)  bash uptime/scripts/deploy-uptime.sh ${DEPLOY_EXTRA_ARGS:-} ;;
-            update) bash uptime/scripts/update-uptime.sh ${DEPLOY_EXTRA_ARGS:-} ;;
-            *) echo "::error::unknown mode '${{ steps.lane.outputs.mode }}'"; exit 1 ;;
+          case "${{ steps.lane.outputs.mode }}:${{ steps.lane.outputs.topology }}" in
+            fresh:own)     bash uptime/scripts/deploy-uptime.sh ${DEPLOY_EXTRA_ARGS:-} ;;
+            fresh:shared)  bash uptime/scripts/deploy-uptime-shared.sh ${DEPLOY_EXTRA_ARGS:-} ;;
+            update:own)    bash uptime/scripts/update-uptime.sh ${DEPLOY_EXTRA_ARGS:-} ;;
+            update:shared) bash uptime/scripts/update-uptime-shared.sh ${DEPLOY_EXTRA_ARGS:-} ;;
+            *) echo "::error::unknown lane '${{ steps.lane.outputs.mode }}:${{ steps.lane.outputs.topology }}'"; exit 1 ;;
           esac
 
       - name: Pod status
