@@ -1,5 +1,5 @@
 apiVersion: v2
-name: telemetryflow-uptime
+name: tfo-uptime
 description: >-
   TelemetryFlow Uptime (TFO-Uptime) - AI-powered uptime monitoring & status-page
   platform. Deploys ONLY the Uptime application tier (NestJS backend + Vue SPA);

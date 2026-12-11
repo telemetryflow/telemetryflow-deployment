@@ -14,22 +14,28 @@
 # Secrets   : chart-managed (secrets.create: true in the overlay)
 # Collectors: none — Uptime does not ingest OTLP telemetry.
 #
-# Manifest  : uptime/helm/values/tfo-uptime.yaml    (overlay on the base chart)
+# Chart     : helm/tfo-uptime                              (centralized chart)
+# Values    : helm/values/<env>/tfo-uptime-<env>.yaml       (per-environment)
+#
+# ENVIRONMENT selects the overlay (default: demo). e.g. ENVIRONMENT=staging
+# resolves helm/values/staging/tfo-uptime-staging.yaml.
 #
 # Usage:
 #   bash uptime/scripts/deploy-uptime.sh
-#   bash uptime/scripts/deploy-uptime.sh --dry-run
+#   ENVIRONMENT=demo bash uptime/scripts/deploy-uptime.sh --dry-run
 #   bash uptime/scripts/deploy-uptime.sh --set backend.image.tag=2.6.0
 # =============================================================================
 set -euo pipefail
 
 RELEASE="telemetryflow-uptime"
 NAMESPACE="${NAMESPACE:-telemetryflow}"
+ENVIRONMENT="${ENVIRONMENT:-demo}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 UPTIME_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-CHART_DIR="$(cd "${UPTIME_DIR}/helm/telemetryflow-uptime" && pwd)"
+REPO_DIR="$(cd "${UPTIME_DIR}/.." && pwd)"
+CHART_DIR="$(cd "${REPO_DIR}/helm/tfo-uptime" && pwd)"
 VALUES_BASE="${CHART_DIR}/values.yaml"
-VALUES_OVERLAY="${UPTIME_DIR}/helm/values/tfo-uptime.yaml"
+VALUES_OVERLAY="${REPO_DIR}/helm/values/${ENVIRONMENT}/tfo-uptime-${ENVIRONMENT}.yaml"
 TIMEOUT="${TIMEOUT:-15m}"
 AWS_REGION="${AWS_REGION:-ap-southeast-1}"
 
@@ -44,6 +50,7 @@ command -v kubectl >/dev/null 2>&1 || { echo "ERROR: kubectl not found"; exit 1;
 
 echo "==> Cluster context : $(kubectl config current-context 2>/dev/null || echo unknown)"
 echo "==> Chart directory : ${CHART_DIR}"
+echo "==> Environment     : ${ENVIRONMENT}"
 echo "==> Overlay         : ${VALUES_OVERLAY}"
 echo "==> Release         : ${RELEASE}"
 echo "==> App namespace   : ${NAMESPACE}"
