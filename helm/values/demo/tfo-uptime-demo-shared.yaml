@@ -1,0 +1,119 @@
+##############################################################################
+# TelemetryFlow Uptime — Demo overlay, SHARED mode (uptime.telemetryflow.id)
+#
+# SHARED: the Uptime app tier runs in the "telemetryflow" namespace and REUSES
+# the platform-demo datastores in the "observability" namespace (no datastore is
+# deployed here — datastores.enabled stays false). Use the own-resources overlay
+# (tfo-uptime-demo.yaml) to deploy a self-contained datastore stack instead.
+#
+# Usage:
+#   ENVIRONMENT=demo bash uptime/scripts/deploy-uptime-shared.sh
+# or raw:
+#   helm upgrade --install telemetryflow-uptime helm/tfo-uptime \
+#     -f helm/tfo-uptime/values.yaml \
+#     -f helm/values/demo/tfo-uptime-demo-shared.yaml \
+#     -n telemetryflow --create-namespace
+#
+# Domains:
+#   uptime.telemetryflow.id       (frontend — SPA + same-origin /api proxy)
+#   api-uptime.telemetryflow.id   (backend  — direct API + Swagger at /api)
+#
+# WARNING: secrets below are DEMO-grade and MUST be rotated before external
+# exposure. The PUBLIC mirror (github-telemetryflow-deployment) keeps these
+# masked / placeholder-only — never push real values there.
+##############################################################################
+
+global:
+  namespace: telemetryflow
+  sharedStoresNamespace: observability
+  environment: demo
+  timezone: Asia/Jakarta
+
+# SHARED mode: reuse the platform-demo datastores (do NOT deploy our own).
+datastores:
+  enabled: false
+
+imagePullSecrets:
+  ecr:
+    enabled: true
+    name: telemetryflow-ecr-secret
+    registry: "647926791418.dkr.ecr.ap-southeast-1.amazonaws.com"
+    username: "AWS"
+    # password: injected via --set at deploy time (deploy-uptime.sh)
+
+backend:
+  replicas: 1
+  image:
+    repository: 647926791418.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-uptime
+    tag: "latest"
+    pullPolicy: Always
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  ingress:
+    enabled: true
+    className: traefik
+    hosts:
+      - host: api-uptime.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+  env:
+    APP_URL: "https://uptime.telemetryflow.id"
+    CORS_ORIGIN: "https://uptime.telemetryflow.id"
+    SWAGGER_ENABLED: "true"
+    SEED_DEMO_DATA: "true"
+
+frontend:
+  replicas: 1
+  image:
+    repository: 647926791418.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-uptime-viz
+    tag: "latest"
+    pullPolicy: Always
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  ingress:
+    enabled: true
+    className: traefik
+    hosts:
+      - host: uptime.telemetryflow.id
+        paths:
+          - path: /
+            pathType: ImplementationSpecific
+    tls: []
+  env:
+    TELEMETRYFLOW_DOMAIN: "uptime.telemetryflow.id"
+    TELEMETRYFLOW_API_URL: ""
+
+##############################################################################
+# Demo secrets. Shared-store passwords match the platform-demo stack
+# (secrets.postgresql / clickhouse in helm/values/demo/tfo-demo.yaml). The app
+# crypto keys are Uptime-specific (NOT the platform's keys).
+##############################################################################
+secrets:
+  create: true
+  backend:
+    name: tfo-uptime-backend-secrets
+    data:
+      POSTGRES_PASSWORD: "<CHANGE_ME>"
+      CLICKHOUSE_PASSWORD: "<CHANGE_ME>"
+      REDIS_PASSWORD: ""
+      VALKEY_PASSWORD: ""
+      BULLMQ_VALKEY_PASSWORD: ""
+      JWT_SECRET: "<CHANGE_ME>"
+      JWT_REFRESH_SECRET: "<CHANGE_ME>"
+      SESSION_SECRET: "<CHANGE_ME>"
+      ENCRYPTION_KEY: "<CHANGE_ME>"
+      MFA_ENCRYPTION_KEY: "<CHANGE_ME>"
+      NOTIFICATION_ENCRYPTION_KEY: "<CHANGE_ME>"
+      LLM_ENCRYPTION_KEY: "<CHANGE_ME>"
+      RECAPTCHA_SECRET_KEY: ""
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      OAUTH_GOOGLE_CLIENT_ID: ""
+      OAUTH_GOOGLE_CLIENT_SECRET: ""
+      OAUTH_GITHUB_CLIENT_ID: ""
+      OAUTH_GITHUB_CLIENT_SECRET: ""
+      SEED_DEFAULT_PASSWORD: "<CHANGE_ME>"

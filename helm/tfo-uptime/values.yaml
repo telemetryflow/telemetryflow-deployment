@@ -76,13 +76,14 @@ backend:
   ports:
     http: 3000
 
+  # Resource sizing mirrors the platform tfo-backend (helm/values/demo/tfo-demo.yaml).
   resources:
     requests:
       cpu: "250m"
       memory: "512Mi"
     limits:
       cpu: "2"
-      memory: "2Gi"
+      memory: "4Gi"
 
   autoscaling:
     enabled: false
@@ -111,13 +112,16 @@ backend:
     capabilities:
       drop: ["ALL"]
 
+  # Ingress mirrors the platform tfo-backend (helm/values/demo/tfo-demo.yaml):
+  # traefik className, app-owned CORS, websocket service, 50m body / 300s timeouts.
   ingress:
     enabled: true
     className: traefik     # RKE2 bundled controller (matches platform-demo)
     annotations:
-      nginx.ingress.kubernetes.io/proxy-body-size: "25m"
+      nginx.ingress.kubernetes.io/proxy-body-size: "50m"
       nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
       nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+      nginx.ingress.kubernetes.io/websocket-services: "tfo-uptime-backend"
       # CORS is owned by the app (CORS_ORIGIN) — never duplicate it at ingress.
     hosts:
       - host: api-uptime.telemetryflow.id
@@ -306,6 +310,7 @@ frontend:
   ports:
     http: 80
 
+  # Resource sizing mirrors the platform tfo-viz (helm/values/demo/tfo-demo.yaml).
   resources:
     requests:
       cpu: "50m"
@@ -351,11 +356,13 @@ frontend:
     timeoutSeconds: 5
     failureThreshold: 3
 
+  # Ingress mirrors the platform tfo-viz (helm/values/demo/tfo-demo.yaml):
+  # traefik className, 10m body, 30s connect, 1800s read/send timeouts.
   ingress:
     enabled: true
     className: traefik
     annotations:
-      nginx.ingress.kubernetes.io/proxy-body-size: "25m"
+      nginx.ingress.kubernetes.io/proxy-body-size: "10m"
       nginx.ingress.kubernetes.io/proxy-connect-timeout: "30"
       nginx.ingress.kubernetes.io/proxy-read-timeout: "1800"
       nginx.ingress.kubernetes.io/proxy-send-timeout: "1800"
@@ -469,6 +476,103 @@ frontend:
     TELEMETRYFLOW_LINK_WEBSITE: "https://telemetryflow.id"
     TELEMETRYFLOW_LINK_DOCS: "https://docs.telemetryflow.id"
     TELEMETRYFLOW_LINK_SUPPORT: "https://support.telemetryflow.id"
+
+##############################################################################
+# Datastores — OWN-RESOURCES mode.
+#
+# Default OFF = SHARED mode: the backend points at the platform-demo stores in
+# the observability namespace (see backend.env hosts above) and NO datastore is
+# deployed here.
+#
+# When enabled (own-resources overlay, helm/values/<env>/tfo-uptime-<env>.yaml),
+# the chart deploys a self-contained single-instance stack in the app namespace
+# (telemetryflow): PostgreSQL, ClickHouse, Redis, Valkey (L2 cache) and a
+# dedicated queue-Valkey (BullMQ, noeviction) — mirroring the Uptime
+# docker-compose stack. The own-resources overlay must also repoint backend.env
+# *_HOST at these in-namespace services.
+#
+# Passwords are read from the backend secret (tfo-uptime-backend-secrets):
+# POSTGRES_PASSWORD and CLICKHOUSE_PASSWORD. Redis/Valkey run without auth.
+##############################################################################
+datastores:
+  enabled: false
+  storageClass: ""
+  nodeSelector:
+    telemetryflow.io/role: workload
+
+  postgres:
+    name: tfo-uptime-postgres
+    image: postgres:18-alpine
+    port: 5432
+    resources:
+      requests:
+        cpu: "250m"
+        memory: "512Mi"
+      limits:
+        cpu: "1"
+        memory: "2Gi"
+    persistence:
+      size: 20Gi
+
+  clickhouse:
+    name: tfo-uptime-clickhouse
+    image: clickhouse/clickhouse-server:26.7
+    httpPort: 8123
+    nativePort: 9000
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "2Gi"
+      limits:
+        cpu: "2"
+        memory: "4Gi"
+    persistence:
+      size: 50Gi
+
+  redis:
+    name: tfo-uptime-redis
+    image: redis:8-alpine
+    port: 6379
+    maxMemory: "512mb"
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "128Mi"
+      limits:
+        cpu: "500m"
+        memory: "640Mi"
+    persistence:
+      size: 5Gi
+
+  valkey:
+    name: tfo-uptime-valkey
+    image: valkey/valkey:9-alpine
+    port: 6379
+    maxMemory: "512mb"
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "128Mi"
+      limits:
+        cpu: "500m"
+        memory: "640Mi"
+    persistence:
+      size: 5Gi
+
+  queueValkey:
+    name: tfo-uptime-queue-valkey
+    image: valkey/valkey:9-alpine
+    port: 6379
+    maxMemory: "1gb"
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "256Mi"
+      limits:
+        cpu: "500m"
+        memory: "1280Mi"
+    persistence:
+      size: 5Gi
 
 ##############################################################################
 # Secrets — rendered only when secrets.create=true. For the demo these carry

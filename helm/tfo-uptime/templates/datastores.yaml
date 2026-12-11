@@ -1,0 +1,485 @@
+{{- if .Values.datastores.enabled }}
+{{- $ns := include "uptime.namespace" . }}
+{{- $sc := .Values.datastores.storageClass }}
+{{- $pg := .Values.datastores.postgres }}
+{{- $ch := .Values.datastores.clickhouse }}
+{{- $rd := .Values.datastores.redis }}
+{{- $vk := .Values.datastores.valkey }}
+{{- $qv := .Values.datastores.queueValkey }}
+{{- $secret := .Values.secrets.backend.name }}
+{{- $envcm := printf "%s-env" .Values.backend.name }}
+# =============================================================================
+# OWN-RESOURCES datastore stack (single-instance). Deployed only when
+# datastores.enabled=true. Addressed by the backend via the in-namespace
+# headless services below.
+# =============================================================================
+
+# ----------------------------------------------------------------------------
+# PostgreSQL
+# ----------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $pg.name }}
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: {{ $pg.name }}
+    app.kubernetes.io/component: datastore
+    {{- include "uptime.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  ports:
+    - name: postgres
+      port: {{ $pg.port }}
+      targetPort: {{ $pg.port }}
+  selector:
+    {{- include "uptime.selectorLabels" (dict "root" . "componentName" $pg.name) | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $pg.name }}
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: {{ $pg.name }}
+    app.kubernetes.io/component: datastore
+    {{- include "uptime.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ $pg.name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "uptime.selectorLabels" (dict "root" . "componentName" $pg.name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $pg.name }}
+        app.kubernetes.io/component: datastore
+        {{- include "uptime.selectorLabels" (dict "root" . "componentName" $pg.name) | nindent 8 }}
+    spec:
+      {{- include "uptime.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        fsGroup: 999
+      containers:
+        - name: postgres
+          image: {{ $pg.image }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: postgres
+              containerPort: {{ $pg.port }}
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $envcm }}
+                  key: POSTGRES_USERNAME
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $envcm }}
+                  key: POSTGRES_DB
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: POSTGRES_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          resources:
+            {{- toYaml $pg.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+      {{- with .Values.datastores.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if $sc }}
+        storageClassName: {{ $sc | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $pg.persistence.size }}
+
+# ----------------------------------------------------------------------------
+# ClickHouse
+# ----------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $ch.name }}
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: {{ $ch.name }}
+    app.kubernetes.io/component: datastore
+    {{- include "uptime.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  ports:
+    - name: http
+      port: {{ $ch.httpPort }}
+      targetPort: {{ $ch.httpPort }}
+    - name: native
+      port: {{ $ch.nativePort }}
+      targetPort: {{ $ch.nativePort }}
+  selector:
+    {{- include "uptime.selectorLabels" (dict "root" . "componentName" $ch.name) | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $ch.name }}
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: {{ $ch.name }}
+    app.kubernetes.io/component: datastore
+    {{- include "uptime.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ $ch.name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "uptime.selectorLabels" (dict "root" . "componentName" $ch.name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $ch.name }}
+        app.kubernetes.io/component: datastore
+        {{- include "uptime.selectorLabels" (dict "root" . "componentName" $ch.name) | nindent 8 }}
+    spec:
+      {{- include "uptime.imagePullSecrets" . | nindent 6 }}
+      containers:
+        - name: clickhouse
+          image: {{ $ch.image }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: {{ $ch.httpPort }}
+            - name: native
+              containerPort: {{ $ch.nativePort }}
+          env:
+            - name: CLICKHOUSE_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $envcm }}
+                  key: CLICKHOUSE_DB
+            - name: CLICKHOUSE_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $envcm }}
+                  key: CLICKHOUSE_USER
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: CLICKHOUSE_PASSWORD
+          resources:
+            {{- toYaml $ch.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/clickhouse
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+      {{- with .Values.datastores.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if $sc }}
+        storageClassName: {{ $sc | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $ch.persistence.size }}
+
+# ----------------------------------------------------------------------------
+# Redis (session + BullMQ fallback)
+# ----------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $rd.name }}
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: {{ $rd.name }}
+    app.kubernetes.io/component: datastore
+    {{- include "uptime.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  ports:
+    - name: redis
+      port: {{ $rd.port }}
+      targetPort: {{ $rd.port }}
+  selector:
+    {{- include "uptime.selectorLabels" (dict "root" . "componentName" $rd.name) | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $rd.name }}
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: {{ $rd.name }}
+    app.kubernetes.io/component: datastore
+    {{- include "uptime.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ $rd.name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "uptime.selectorLabels" (dict "root" . "componentName" $rd.name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $rd.name }}
+        app.kubernetes.io/component: datastore
+        {{- include "uptime.selectorLabels" (dict "root" . "componentName" $rd.name) | nindent 8 }}
+    spec:
+      {{- include "uptime.imagePullSecrets" . | nindent 6 }}
+      containers:
+        - name: redis
+          image: {{ $rd.image }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--maxmemory"
+            - {{ $rd.maxMemory | quote }}
+            - "--maxmemory-policy"
+            - "allkeys-lru"
+            - "--appendonly"
+            - "yes"
+            - "--appendfsync"
+            - "everysec"
+          ports:
+            - name: redis
+              containerPort: {{ $rd.port }}
+          resources:
+            {{- toYaml $rd.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+      {{- with .Values.datastores.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if $sc }}
+        storageClassName: {{ $sc | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $rd.persistence.size }}
+
+# ----------------------------------------------------------------------------
+# Valkey (L2 cache; allkeys-lru)
+# ----------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $vk.name }}
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: {{ $vk.name }}
+    app.kubernetes.io/component: datastore
+    {{- include "uptime.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  ports:
+    - name: valkey
+      port: {{ $vk.port }}
+      targetPort: {{ $vk.port }}
+  selector:
+    {{- include "uptime.selectorLabels" (dict "root" . "componentName" $vk.name) | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $vk.name }}
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: {{ $vk.name }}
+    app.kubernetes.io/component: datastore
+    {{- include "uptime.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ $vk.name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "uptime.selectorLabels" (dict "root" . "componentName" $vk.name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $vk.name }}
+        app.kubernetes.io/component: datastore
+        {{- include "uptime.selectorLabels" (dict "root" . "componentName" $vk.name) | nindent 8 }}
+    spec:
+      {{- include "uptime.imagePullSecrets" . | nindent 6 }}
+      containers:
+        - name: valkey
+          image: {{ $vk.image }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--maxmemory"
+            - {{ $vk.maxMemory | quote }}
+            - "--maxmemory-policy"
+            - "allkeys-lru"
+            - "--appendonly"
+            - "yes"
+            - "--appendfsync"
+            - "everysec"
+          ports:
+            - name: valkey
+              containerPort: {{ $vk.port }}
+          resources:
+            {{- toYaml $vk.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            exec:
+              command: ["valkey-cli", "ping"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+      {{- with .Values.datastores.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if $sc }}
+        storageClassName: {{ $sc | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $vk.persistence.size }}
+
+# ----------------------------------------------------------------------------
+# queue-Valkey (BullMQ; noeviction — jobs must never be evicted)
+# ----------------------------------------------------------------------------
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $qv.name }}
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: {{ $qv.name }}
+    app.kubernetes.io/component: datastore
+    {{- include "uptime.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  ports:
+    - name: valkey
+      port: {{ $qv.port }}
+      targetPort: {{ $qv.port }}
+  selector:
+    {{- include "uptime.selectorLabels" (dict "root" . "componentName" $qv.name) | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $qv.name }}
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: {{ $qv.name }}
+    app.kubernetes.io/component: datastore
+    {{- include "uptime.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ $qv.name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "uptime.selectorLabels" (dict "root" . "componentName" $qv.name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $qv.name }}
+        app.kubernetes.io/component: datastore
+        {{- include "uptime.selectorLabels" (dict "root" . "componentName" $qv.name) | nindent 8 }}
+    spec:
+      {{- include "uptime.imagePullSecrets" . | nindent 6 }}
+      containers:
+        - name: valkey
+          image: {{ $qv.image }}
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--maxmemory"
+            - {{ $qv.maxMemory | quote }}
+            - "--maxmemory-policy"
+            - "noeviction"
+            - "--appendonly"
+            - "yes"
+            - "--appendfsync"
+            - "everysec"
+          ports:
+            - name: valkey
+              containerPort: {{ $qv.port }}
+          resources:
+            {{- toYaml $qv.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            exec:
+              command: ["valkey-cli", "ping"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+      {{- with .Values.datastores.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if $sc }}
+        storageClassName: {{ $sc | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $qv.persistence.size }}
+{{- end }}

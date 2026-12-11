@@ -1,15 +1,18 @@
 ##############################################################################
-# TelemetryFlow Uptime — Demo overlay (uptime.telemetryflow.id)
+# TelemetryFlow Uptime — Demo overlay, OWN-RESOURCES mode (uptime.telemetryflow.id)
 #
-# Deployed on the TFO-PLATFORM-DEMO RKE2 cluster, reusing the platform-demo
-# datastores in the "observability" namespace. The Uptime app tier runs in the
-# "telemetryflow" namespace.
+# OWN-RESOURCES: everything runs in the "telemetryflow" namespace — the Uptime
+# app tier PLUS a self-contained single-instance datastore stack (PostgreSQL,
+# ClickHouse, Redis, Valkey, queue-Valkey). Nothing in the "observability"
+# namespace is used. Use the shared overlay (tfo-uptime-demo-shared.yaml) to
+# reuse the platform-demo datastores instead.
 #
-# Usage (single overlay on top of the base chart values):
-#   helm upgrade --install telemetryflow-uptime \
-#     uptime/helm/telemetryflow-uptime \
-#     -f uptime/helm/telemetryflow-uptime/values.yaml \
-#     -f uptime/helm/values/tfo-uptime.yaml \
+# Usage:
+#   ENVIRONMENT=demo bash uptime/scripts/deploy-uptime.sh
+# or raw:
+#   helm upgrade --install telemetryflow-uptime helm/tfo-uptime \
+#     -f helm/tfo-uptime/values.yaml \
+#     -f helm/values/demo/tfo-uptime-demo.yaml \
 #     -n telemetryflow --create-namespace
 #
 # Domains:
@@ -23,7 +26,6 @@
 
 global:
   namespace: telemetryflow
-  sharedStoresNamespace: observability
   environment: demo
   timezone: Asia/Jakarta
 
@@ -34,6 +36,11 @@ imagePullSecrets:
     registry: "647926791418.dkr.ecr.ap-southeast-1.amazonaws.com"
     username: "AWS"
     # password: injected via --set at deploy time (deploy-uptime.sh)
+
+# OWN mode: deploy a self-contained datastore stack in this namespace.
+datastores:
+  enabled: true
+  storageClass: ""        # "" = cluster default StorageClass
 
 backend:
   replicas: 1
@@ -58,6 +65,19 @@ backend:
     CORS_ORIGIN: "https://uptime.telemetryflow.id"
     SWAGGER_ENABLED: "true"
     SEED_DEMO_DATA: "true"
+    # Point the app at the in-namespace own datastores (headless svc DNS).
+    POSTGRES_HOST: "tfo-uptime-postgres"
+    CLICKHOUSE_HOST: "tfo-uptime-clickhouse"
+    REDIS_HOST: "tfo-uptime-redis"
+    VALKEY_HOST: "tfo-uptime-valkey"
+    BULLMQ_VALKEY_HOST: "tfo-uptime-queue-valkey"
+    # Dedicated stores → a single app owns them; default DB indexes are fine.
+    REDIS_DB: "0"
+    REDIS_SESSION_DB: "0"
+    REDIS_CACHE_DB: "0"
+    REDIS_QUEUE_DB: "1"
+    VALKEY_DB: "0"
+    BULLMQ_VALKEY_DB: "1"
 
 frontend:
   replicas: 1
@@ -82,8 +102,8 @@ frontend:
     TELEMETRYFLOW_API_URL: ""
 
 ##############################################################################
-# Demo secrets. Shared-store passwords match the platform-demo stack
-# (secrets.postgresql / clickhouse in helm/values/demo/tfo-demo.yaml). The app
+# Demo secrets. In OWN mode these passwords are consumed by BOTH the app AND
+# the datastore StatefulSets (POSTGRES_PASSWORD / CLICKHOUSE_PASSWORD). The app
 # crypto keys are Uptime-specific (NOT the platform's keys).
 ##############################################################################
 secrets:
