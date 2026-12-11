@@ -1,0 +1,321 @@
+{{- if .Values.backend.enabled }}
+{{- $comp := "tfo-uptime-backend" }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.backend.serviceAccount.name }}
+  namespace: {{ include "uptime.namespace" . }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.backend.name }}
+    app.kubernetes.io/component: backend
+    {{- include "uptime.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.backend.name }}
+  namespace: {{ include "uptime.namespace" . }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.backend.name }}
+    app.kubernetes.io/component: backend
+    {{- include "uptime.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.backend.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.backend.ports.http }}
+      targetPort: {{ .Values.backend.ports.http }}
+      protocol: TCP
+  selector:
+    {{- include "uptime.selectorLabels" (dict "root" . "componentName" .Values.backend.name) | nindent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.backend.name }}-env
+  namespace: {{ include "uptime.namespace" . }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.backend.name }}
+    {{- include "uptime.labels" . | nindent 4 }}
+data:
+  {{- range $key, $value := .Values.backend.env }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.backend.name }}
+  namespace: {{ include "uptime.namespace" . }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.backend.name }}
+    app.kubernetes.io/component: backend
+    {{- include "uptime.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.backend.replicas }}
+  selector:
+    matchLabels:
+      {{- include "uptime.selectorLabels" (dict "root" . "componentName" .Values.backend.name) | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Values.backend.name }}
+        app.kubernetes.io/component: backend
+        {{- include "uptime.selectorLabels" (dict "root" . "componentName" .Values.backend.name) | nindent 8 }}
+      annotations:
+        checksum/env: {{ toYaml .Values.backend.env | sha256sum }}
+        checksum/secret: {{ toYaml .Values.secrets.backend.data | sha256sum }}
+        checksum/image: {{ printf "%s:%s" .Values.backend.image.repository .Values.backend.image.tag | sha256sum }}
+    spec:
+      {{- include "uptime.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ .Values.backend.serviceAccount.name }}
+      automountServiceAccountToken: false
+      {{- with .Values.backend.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        {{- if .Values.backend.initContainers.createDatabase.enabled }}
+        # Shared PostgreSQL holds the platform-demo database; TFO-Uptime uses its
+        # OWN logical database (POSTGRES_DB). ClickHouse auto-creates its DB in the
+        # migration runner, but PostgreSQL does not — create it here if absent
+        # (idempotent). Also doubles as the wait-for-postgres gate.
+        - name: create-postgres-db
+          image: {{ .Values.backend.initContainers.createDatabase.image }}
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              export PGPASSWORD="$POSTGRES_PASSWORD"
+              echo "Waiting for PostgreSQL ${POSTGRES_HOST}:${POSTGRES_PORT} ...";
+              until pg_isready -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USERNAME" >/dev/null 2>&1; do
+                echo "  postgres not ready yet — retrying in 2s"; sleep 2;
+              done
+              if psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USERNAME" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='${POSTGRES_DB}'" | grep -q 1; then
+                echo "Database '${POSTGRES_DB}' already exists.";
+              else
+                echo "Creating database '${POSTGRES_DB}' ...";
+                psql -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USERNAME" -d postgres -c "CREATE DATABASE \"${POSTGRES_DB}\"";
+              fi
+          envFrom:
+            - configMapRef:
+                name: {{ .Values.backend.name }}-env
+            - secretRef:
+                name: {{ .Values.secrets.backend.name }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+        {{- end }}
+        {{- if .Values.backend.initContainers.waitForClickHouse.enabled }}
+        - name: wait-for-clickhouse
+          image: {{ .Values.backend.initContainers.waitForClickHouse.image }}
+          command:
+            - sh
+            - -c
+            - |
+              echo "Waiting for ClickHouse ${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT} ...";
+              until wget -q -O - "http://${CLICKHOUSE_HOST}:${CLICKHOUSE_PORT}/ping" 2>/dev/null | grep -q "Ok."; do
+                echo "  clickhouse not ready yet — retrying in 2s"; sleep 2;
+              done
+              echo "ClickHouse is ready."
+          envFrom:
+            - configMapRef:
+                name: {{ .Values.backend.name }}-env
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+        {{- end }}
+        {{- if .Values.backend.initContainers.runMigrations.enabled }}
+        - name: run-migrations
+          image: "{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}"
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              echo "Running PostgreSQL migrations...";
+              node backend/dist/database/postgres/migration-runner.js;
+              echo "Running ClickHouse migrations...";
+              node backend/dist/database/clickhouse/migration-runner.js;
+              echo "All migrations complete."
+          envFrom:
+            - configMapRef:
+                name: {{ .Values.backend.name }}-env
+            - secretRef:
+                name: {{ .Values.secrets.backend.name }}
+          {{- with .Values.backend.containerSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+        {{- end }}
+        {{- if .Values.backend.initContainers.runSeeds.enabled }}
+        - name: run-seeds
+          image: "{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}"
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              echo "Running PostgreSQL seeds...";
+              node backend/dist/database/postgres/seed-runner.js;
+              echo "Running ClickHouse seeds...";
+              node backend/dist/database/clickhouse/seed-runner.js;
+              echo "All seeds complete."
+          envFrom:
+            - configMapRef:
+                name: {{ .Values.backend.name }}-env
+            - secretRef:
+                name: {{ .Values.secrets.backend.name }}
+          {{- with .Values.backend.containerSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+        {{- end }}
+      containers:
+        - name: tfo-uptime-backend
+          image: "{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}"
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.backend.ports.http }}
+              name: http
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ .Values.backend.name }}-env
+            - secretRef:
+                name: {{ .Values.secrets.backend.name }}
+          {{- with .Values.backend.containerSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.backend.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.backend.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.backend.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}
+          volumeMounts:
+            - name: storage
+              mountPath: /app/storage
+            - name: logs
+              mountPath: /app/logs
+      volumes:
+        - name: storage
+          emptyDir: {}
+        - name: logs
+          emptyDir: {}
+      {{- with .Values.backend.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.backend.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.backend.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+{{- if .Values.backend.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Values.backend.name }}
+  namespace: {{ include "uptime.namespace" . }}
+  labels:
+    app.kubernetes.io/name: {{ .Values.backend.name }}
+    {{- include "uptime.labels" . | nindent 4 }}
+  {{- with .Values.backend.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.backend.ingress.className }}
+  ingressClassName: {{ .Values.backend.ingress.className }}
+  {{- end }}
+  {{- with .Values.backend.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range .Values.backend.ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                name: {{ $.Values.backend.name }}
+                port:
+                  number: {{ $.Values.backend.ports.http }}
+          {{- end }}
+    {{- end }}
+{{- end }}
+---
+{{- if .Values.backend.autoscaling.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ .Values.backend.name }}
+  namespace: {{ include "uptime.namespace" . }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ .Values.backend.name }}
+  minReplicas: {{ .Values.backend.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.backend.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.backend.autoscaling.targetCPUUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.backend.autoscaling.targetMemoryUtilizationPercentage | default 80 }}
+{{- end }}
+---
+{{- if .Values.backend.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Values.backend.name }}
+  namespace: {{ include "uptime.namespace" . }}
+spec:
+  minAvailable: {{ .Values.backend.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "uptime.selectorLabels" (dict "root" . "componentName" .Values.backend.name) | nindent 6 }}
+{{- end }}
+{{- end }}
