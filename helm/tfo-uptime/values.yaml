@@ -33,10 +33,14 @@ global:
   imagePullSecrets: []
   labels: {}
 
-# Create the app namespace with the release. The shared-stores namespace is NOT
-# managed by this chart.
+# The app namespace is NOT a chart-owned resource by default: `telemetryflow` is
+# usually pre-created (Rancher/cattle, or a prior release) and shared, and Helm
+# refuses to adopt a namespace that lacks its ownership metadata. The deploy
+# scripts pass `helm --create-namespace`, which creates it if absent WITHOUT
+# claiming ownership (and is a no-op when it already exists). Only flip this to
+# true for a throwaway namespace this release genuinely owns end-to-end.
 namespace:
-  create: true
+  create: false
 
 ##############################################################################
 # Image pull secret — backend + viz images come from the private ECR registry.
