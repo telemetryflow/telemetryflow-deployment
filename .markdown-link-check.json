@@ -1,6 +1,7 @@
 {
   "ignorePatterns": [
-    { "pattern": "^https://registry\\.terraform\\.io/" }
+    { "pattern": "^https://registry\\.terraform\\.io/" },
+    { "pattern": "^https://api-uptime\\.telemetryflow\\.id" }
   ],
   "retryOn429": true
 }
