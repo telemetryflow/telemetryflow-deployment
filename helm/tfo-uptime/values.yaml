@@ -202,6 +202,12 @@ backend:
     CLICKHOUSE_PORT: "8123"
     CLICKHOUSE_DB: "telemetryflow_uptime_db"
     CLICKHOUSE_USER: "tfo_admin"
+    # Backend log transport → ClickHouse. The app default is ON whenever
+    # CLICKHOUSE_HOST is set, so it MUST be pinned false here: the uptime DB has
+    # no `logs` table, and leaving it on floods the log with
+    # "telemetryflow_uptime_db.logs does not exist". Uptime needs CH only for
+    # check/metric tables, never the generic log sink.
+    CLICKHOUSE_LOGS_ENABLED: "false"
     CLICKHOUSE_DO_NOT_CHOWN: "1"
     CH_ASYNC_INSERT: "1"
     CH_WAIT_FOR_ASYNC_INSERT: "1"
