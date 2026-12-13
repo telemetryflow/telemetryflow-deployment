@@ -809,7 +809,7 @@ tfoAgent:
             collect_drops: true
             collect_policies: true
         system:
-          enabled: false
+          enabled: true
           interval: 15s
           cpu: true
           memory: true
