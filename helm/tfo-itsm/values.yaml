@@ -1,0 +1,35 @@
+replicaCount:
+  backend: 2
+  frontend: 2
+
+image:
+  backend:
+    repository: telemetryflow/itsm-backend
+    tag: "2.6.0"
+    pullPolicy: IfNotPresent
+  frontend:
+    repository: telemetryflow/itsm-frontend
+    tag: "2.6.0"
+    pullPolicy: IfNotPresent
+
+service:
+  backend:
+    port: 3100
+  frontend:
+    port: 80
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+env:
+  NODE_ENV: production
+  API_PORT: "3100"
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: telemetryflow_itsm
+  CLICKHOUSE_HOST: clickhouse
+  VALKEY_URL: redis://valkey:6379
+  NATS_URL: nats://nats:4222

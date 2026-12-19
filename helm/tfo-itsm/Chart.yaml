@@ -1,0 +1,6 @@
+apiVersion: v2
+name: tfo-itsm
+description: TelemetryFlow ITSM — Standalone Multi-Tenant SaaS Incident Response & IT Service Management
+type: application
+version: 2.6.0
+appVersion: "2.6.0"
