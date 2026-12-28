@@ -50,6 +50,8 @@ frontend:
 secrets:
   create: true
   data:
+    # Public demo: the same per-role logins as TFO-Platform.
+    SEED_DOCUMENTED_PASSWORDS: "true"
     POSTGRES_PASSWORD: "<CHANGE_ME>"
     CLICKHOUSE_PASSWORD: "<CHANGE_ME>"
     VALKEY_PASSWORD: "<CHANGE_ME>"
