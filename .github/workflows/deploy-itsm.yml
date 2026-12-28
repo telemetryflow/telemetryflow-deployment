@@ -36,6 +36,10 @@ on:
         type: choice
         options: [own, shared]
         default: own
+      db_fresh:
+        description: "demo only, first time: empty the ITSM databases, then migrate and seed"
+        type: boolean
+        default: false
       image_tag:
         description: "Image tag for backend and frontend (empty = overlay value)"
         type: string
@@ -63,6 +67,7 @@ jobs:
       DEPLOY_MODE: ${{ github.event.inputs.mode }}
       MODE: ${{ github.event.inputs.topology }}
       IMAGE_TAG: ${{ github.event.inputs.image_tag }}
+      DB_FRESH: ${{ github.event.inputs.db_fresh }}
     steps:
       - uses: actions/checkout@v5
 
@@ -98,6 +103,10 @@ jobs:
             echo "$VALUES_B64" | base64 -d > "$RUNNER_TEMP/itsm-values.yaml"
           fi
 
+      - name: Empty the ITSM databases (demo, first time)
+        if: github.event.inputs.db_fresh == 'true'
+        run: bash itsm/scripts/db-fresh-itsm.sh "$ENVIRONMENT"
+
       - name: Deploy
         run: |
           case "$DEPLOY_MODE" in
@@ -114,6 +123,11 @@ jobs:
           echo "::add-mask::$ECR_PASSWORD"
           export ECR_PASSWORD
           bash "$script" "$ENVIRONMENT" "${args[@]}"
+          # Running pods started against the old database.
+          if [ "$DB_FRESH" = "true" ]; then
+            kubectl rollout restart deploy/tfo-itsm-backend -n "$NAMESPACE"
+            kubectl rollout status deploy/tfo-itsm-backend -n "$NAMESPACE" --timeout=10m
+          fi
 
       - name: Pod status
         if: always()
