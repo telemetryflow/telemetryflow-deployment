@@ -17,6 +17,9 @@ datastores:
   storageClass: ""
 
 backend:
+  # The demo rebuilds the same tag.
+  image:
+    pullPolicy: Always
   replicas: 1
   ingress:
     enabled: true
