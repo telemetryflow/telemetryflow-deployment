@@ -1827,6 +1827,10 @@ tfoBackend:
           echo "All migrations complete."
     runSeeds:
       enabled: true
+      # Seeds run once per database (marker table tfo_deploy_seed_state, see
+      # files/seed-once.js). force: true runs them again on every pod start;
+      # the seeds are not re-runnable, so use it only against a fresh database.
+      force: false
       # image is derived from tfoBackend.image.repository:tag — kept in sync automatically
       command:
         - sh

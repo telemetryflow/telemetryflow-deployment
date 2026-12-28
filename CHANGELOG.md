@@ -34,6 +34,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Platform seeds no longer re-run on a pod restart.** The `helm/telemetryflow`
+  `run-seeds` init container and the `docker-compose/tfo-platform` `db-init`
+  service record success in PostgreSQL (`tfo_deploy_seed_state`) and skip
+  afterwards; already seeded databases are detected and left untouched. The
+  compose marker file under `db-init/` is gone. `helm upgrade` rolls the backend.
+- **TFO-Uptime `NAMESPACE=` now applies.** The deploy scripts set
+  `global.namespace`, and the frontend proxies to the backend in that namespace.
+  Default renders are unchanged.
+
 ## [2.6.1] - 2026-11-22
 
 ### Changed

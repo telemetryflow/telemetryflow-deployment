@@ -210,6 +210,25 @@ helm install telemetryflow . \
 
 ---
 
+## Database Seeding
+
+The backend pod's `run-seeds` init container runs on every pod start, but the
+Platform seeds are not re-runnable (duplicate-key errors). `files/seed-once.js`
+therefore wraps `tfoBackend.initContainers.runSeeds.command`:
+
+- Success is recorded in the PostgreSQL table `tfo_deploy_seed_state`; later pod
+  starts skip seeding. A new, empty database is seeded again.
+- A database that already holds organizations but has no record (seeded by an
+  earlier chart version) is marked as seeded and left untouched.
+- Replicas are serialised with a PostgreSQL advisory lock.
+- A failed run is retried on the next start. If the retry hits duplicate keys,
+  either recreate the empty database, or set `runSeeds.enabled: false` and
+  repair the data by hand.
+- `runSeeds.force: true` runs the seeds again on every start. On a seeded
+  database this fails; remove it after use.
+
+---
+
 ## Documentation
 
 - [Helm Guide](../../docs/HELM-GUIDE.md) — Chart installation and values

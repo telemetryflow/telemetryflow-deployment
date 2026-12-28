@@ -14,7 +14,6 @@ DIRECTORIES=(
   "nats/data"
   "queue-valkey/data"
   "backend/logs"
-  "db-init"
   "portainer/data"
 )
 

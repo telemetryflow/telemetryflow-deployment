@@ -62,14 +62,18 @@ lives in `conf/`.
 
 ## Database initialisation
 
-`db-init` runs before the backend on every `up`: migrations always, seeds only
-until they have succeeded once (marker `${VOLUMES_BASE_PATH}/db-init/seeded`).
-The seeds are not re-runnable (duplicate-key errors), so:
+`db-init` runs before the backend on every `up`: migrations always, seeds once
+per database. `seed-once.js` records success in the PostgreSQL table
+`tfo_deploy_seed_state`; a database that already holds organizations but has no
+record is treated as seeded. The seeds are not re-runnable (duplicate-key
+errors), so:
 
-- Database already seeded by other means: set `DB_SEED_ENABLED=false`.
-- A first seed failed half-way: start again from empty data directories.
-- `DB_SEED_ENABLED=force` runs them again; `DB_MIGRATE_ENABLED=false` skips
-  migrations.
+- A first seed that failed half-way is retried on the next `up`. If the retry
+  hits duplicate keys, start again from empty data directories.
+- `DB_SEED_ENABLED=false` skips seeding; `force` runs the seeds again.
+- `DB_MIGRATE_ENABLED=false` skips migrations.
+
+`seed-once.js` is a copy of `helm/telemetryflow/files/seed-once.js`; change both.
 
 The first run takes several minutes. Logs: `docker compose logs -f db-init`. If
 `up` gives up while a slow host is still working, run it again.

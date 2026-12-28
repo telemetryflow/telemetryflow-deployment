@@ -227,8 +227,8 @@ services:
 
   # One-shot schema migration + seed, the compose equivalent of the helm
   # run-migrations / run-seeds initContainers. Migrations run on every `up`;
-  # seeds run until they have succeeded once (they are not re-runnable:
-  # duplicate-key errors), tracked by a marker under VOLUMES_BASE_PATH.
+  # seeds run once per database (they are not re-runnable: duplicate-key
+  # errors), recorded in PostgreSQL by seed-once.js.
   # Runs as root only to hand the log directory to the backend's uid 1001.
   db-init:
     image: ${BACKEND_IMAGE:-telemetryflow/telemetryflow-platform}:${BACKEND_VERSION:-latest}
@@ -250,13 +250,17 @@ services:
           node backend/dist/database/clickhouse/migration-runner.js
         fi
         seed="$${DB_SEED_ENABLED:-true}"
-        if [ "$$seed" = "force" ] || { [ "$$seed" = "true" ] && [ ! -f /app/state/seeded ]; }; then
-          node backend/dist/database/postgres/seed-runner.js
-          node backend/dist/database/clickhouse/seed-runner.js
-          touch /app/state/seeded
-        else
-          echo "Seeds skipped (DB_SEED_ENABLED=$$seed, or already seeded)."
-        fi
+        case "$$seed" in
+          true | force)
+            if [ "$$seed" = "force" ]; then export SEED_FORCE=true; fi
+            node /app/seed-once.js --run-- sh -c 'set -e
+              node backend/dist/database/postgres/seed-runner.js
+              node backend/dist/database/clickhouse/seed-runner.js'
+            ;;
+          *)
+            echo "Seeds skipped (DB_SEED_ENABLED=$$seed)."
+            ;;
+        esac
     env_file:
       - path: .env
         required: false
@@ -277,7 +281,7 @@ services:
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
     volumes:
       - ${VOLUMES_BASE_PATH:-./volumes}/backend/logs:/app/logs
-      - ${VOLUMES_BASE_PATH:-./volumes}/db-init:/app/state
+      - ./seed-once.js:/app/seed-once.js:ro
     networks:
       - telemetryflow_platform_net
     depends_on:

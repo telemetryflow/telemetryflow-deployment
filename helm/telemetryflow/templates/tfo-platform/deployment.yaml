@@ -171,8 +171,21 @@ spec:
         - name: run-seeds
           image: "{{ .Values.tfoBackend.image.repository }}:{{ .Values.tfoBackend.image.tag }}"
           imagePullPolicy: {{ .Values.tfoBackend.image.pullPolicy }}
+          # files/seed-once.js wraps the command so that a pod restart does not
+          # seed an already seeded database again.
           command:
+            - node
+            - -e
+            - |
+              {{- .Files.Get "files/seed-once.js" | nindent 14 }}
+            - --
+            - --run--
             {{- toYaml .Values.tfoBackend.initContainers.runSeeds.command | nindent 12 }}
+          {{- if .Values.tfoBackend.initContainers.runSeeds.force }}
+          env:
+            - name: SEED_FORCE
+              value: "true"
+          {{- end }}
           envFrom:
             {{- range .Values.tfoBackend.envFromConfigMaps }}
             - configMapRef:
