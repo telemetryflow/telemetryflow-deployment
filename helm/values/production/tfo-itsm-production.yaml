@@ -1,0 +1,59 @@
+##############################################################################
+# TelemetryFlow ITSM — production overlay, OWN mode (https://itsm-prod.telemetryflow.id)
+#
+# OWN: app tier, datastores and RustFS, all in the telemetryflow namespace.
+#
+# Usage: bash itsm/scripts/deploy-itsm.sh production
+#
+# Secrets are not chart-managed: provision tfo-itsm-backend-secrets (ESO/Vault).
+##############################################################################
+
+global:
+  namespace: telemetryflow
+  environment: production
+
+datastores:
+  enabled: true
+  storageClass: ""
+
+backend:
+  replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  ingress:
+    enabled: false
+    className: traefik
+    hosts:
+      - host: api-itsm-prod.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: telemetryflow-itsm-backend-tls
+        hosts:
+          - api-itsm-prod.telemetryflow.id
+  env:
+    APP_URL: "https://itsm-prod.telemetryflow.id"
+    LOG_LEVEL: "warn"
+
+frontend:
+  replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  ingress:
+    enabled: true
+    className: traefik
+    hosts:
+      - host: itsm-prod.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: telemetryflow-itsm-viz-tls
+        hosts:
+          - itsm-prod.telemetryflow.id
+
+secrets:
+  create: false

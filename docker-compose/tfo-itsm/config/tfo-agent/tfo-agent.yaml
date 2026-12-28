@@ -1,0 +1,60 @@
+# TFO-Agent for a TFO-ITSM host (compose profile "monitoring").
+# Sends host metrics to the collector next to it, and registers with a
+# TelemetryFlow Platform. Credentials come from the environment only.
+telemetryflow:
+  api_key_id: "${TELEMETRYFLOW_API_KEY_ID}"
+  api_key_secret: "${TELEMETRYFLOW_API_KEY_SECRET}"
+  endpoint: "${TELEMETRYFLOW_ENDPOINT:-http://tfo-collector:4318}"
+  backend_endpoint: "${TELEMETRYFLOW_BACKEND_ENDPOINT:-http://host.docker.internal:3000/api/v2}"
+  protocol: "http"
+  tls:
+    enabled: false
+  timeout: 30s
+
+agent:
+  id: ""
+  name: "tfo-agent-itsm"
+  description: "TFO-ITSM host monitoring"
+  tags:
+    environment: "${TELEMETRYFLOW_ENVIRONMENT:-development}"
+
+heartbeat:
+  interval: 60s
+  timeout: 10s
+  include_system_info: true
+
+collectors:
+  system:
+    enabled: true
+    interval: 30s
+    cpu: true
+    memory: true
+    disk: true
+    network: true
+    disk_paths: []
+
+exporter:
+  otlp:
+    enabled: true
+    batch_size: 100
+    flush_interval: 10s
+    compression: gzip
+    protocol: http
+    endpoint_version: v2
+    metrics:
+      enabled: true
+    traces:
+      enabled: false
+    logs:
+      enabled: false
+
+buffer:
+  enabled: true
+  max_size_mb: 50
+  path: "/data/buffer"
+  max_age: 24h
+  flush_interval: 5s
+
+logging:
+  level: info
+  format: text

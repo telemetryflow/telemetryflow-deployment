@@ -1,0 +1,163 @@
+{{- $r := .Values.objectStorage.rustfs }}
+{{- if $r.enabled }}
+{{- $secret := .Values.secrets.name }}
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "itsm.metadata" (dict "root" . "name" $r.name "component" "object-storage") | nindent 2 }}
+spec:
+  clusterIP: None
+  ports:
+    - name: s3
+      port: {{ $r.port }}
+      targetPort: s3
+  selector:
+    {{- include "itsm.selectorLabels" (dict "root" . "name" $r.name) | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  {{- include "itsm.metadata" (dict "root" . "name" $r.name "component" "object-storage") | nindent 2 }}
+spec:
+  serviceName: {{ $r.name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "itsm.selectorLabels" (dict "root" . "name" $r.name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "itsm.selectorLabels" (dict "root" . "name" $r.name) | nindent 8 }}
+        app.kubernetes.io/component: object-storage
+    spec:
+      {{- include "itsm.imagePullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rustfs
+          image: {{ $r.image | quote }}
+          # RustFS falls back to a built-in credential when none is set, so refuse to start instead.
+          command:
+            - /bin/sh
+            - -c
+            - |
+              if [ "${#RUSTFS_ACCESS_KEY}" -lt 8 ] || [ "${#RUSTFS_SECRET_KEY}" -lt 8 ]; then
+                echo "OBJECT_STORAGE_ACCESS_KEY_ID and OBJECT_STORAGE_SECRET_ACCESS_KEY need 8+ characters" >&2
+                exit 1
+              fi
+              exec /etc/rustfs/entrypoint.sh rustfs
+          ports:
+            - name: s3
+              containerPort: {{ $r.port }}
+          env:
+            - name: RUSTFS_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: OBJECT_STORAGE_ACCESS_KEY_ID
+            - name: RUSTFS_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: OBJECT_STORAGE_SECRET_ACCESS_KEY
+            - name: RUSTFS_VOLUMES
+              value: /data
+            - name: RUSTFS_ADDRESS
+              value: "0.0.0.0:{{ $r.port }}"
+            - name: RUSTFS_CONSOLE_ENABLE
+              value: "false"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            tcpSocket:
+              port: s3
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml $r.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      {{- with .Values.datastores.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.datastores.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $r.persistence.size }}
+---
+# Creates the bucket if it is missing.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  {{- include "itsm.metadata" (dict "root" . "name" (printf "%s-bucket" $r.name) "component" "object-storage") | nindent 2 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        {{- include "itsm.selectorLabels" (dict "root" . "name" (printf "%s-bucket" $r.name)) | nindent 8 }}
+    spec:
+      {{- include "itsm.imagePullSecrets" . | nindent 6 }}
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: create-bucket
+          image: {{ $r.clientImage | quote }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              endpoint="http://{{ $r.name }}:{{ $r.port }}"
+              aws --endpoint-url "$endpoint" s3api head-bucket --bucket "$BUCKET" 2>/dev/null ||
+              aws --endpoint-url "$endpoint" s3api create-bucket --bucket "$BUCKET"
+          env:
+            - name: HOME
+              value: /tmp
+            - name: BUCKET
+              value: {{ .Values.backend.env.OBJECT_STORAGE_BUCKET | quote }}
+            - name: AWS_DEFAULT_REGION
+              value: {{ .Values.backend.env.OBJECT_STORAGE_REGION | quote }}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: OBJECT_STORAGE_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: OBJECT_STORAGE_SECRET_ACCESS_KEY
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+{{- end }}

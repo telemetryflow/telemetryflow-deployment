@@ -1,6 +1,6 @@
 apiVersion: v2
 name: tfo-itsm
-description: TelemetryFlow ITSM — Standalone Multi-Tenant SaaS Incident Response & IT Service Management
+description: TelemetryFlow ITSM — incident response and IT service management (NestJS API + Vue SPA, optional own datastores and RustFS)
 type: application
-version: 2.6.0
-appVersion: "2.6.0"
+version: 3.1.0
+appVersion: "3.1.0"

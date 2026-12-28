@@ -1,0 +1,19 @@
+TelemetryFlow ITSM {{ .Chart.AppVersion }} is deployed to namespace {{ include "itsm.namespace" . }}.
+
+Datastores     : {{ if .Values.datastores.enabled }}own (in this namespace){{ else }}shared (external){{ end }}
+Object storage : {{ if .Values.objectStorage.rustfs.enabled }}RustFS (in this namespace){{ else }}external S3 (backend.env.OBJECT_STORAGE_*){{ end }}
+{{- range .Values.frontend.ingress.hosts }}
+Web            : https://{{ .host }}
+{{- end }}
+
+Check:
+  kubectl get pods -n {{ include "itsm.namespace" . }} -l app.kubernetes.io/part-of=telemetryflow-itsm
+  kubectl logs -n {{ include "itsm.namespace" . }} deploy/{{ .Values.backend.name }} -c run-migrations
+{{- if .Values.seed.enabled }}
+
+The core seed runs as job tfo-itsm-seed on the first install. It creates the
+default users only when SEED_DEFAULT_PASSWORD has 12+ characters; they must
+change it at first sign-in. Restart the backend afterwards so it picks up the
+default organization:
+  kubectl rollout restart -n {{ include "itsm.namespace" . }} deploy/{{ .Values.backend.name }}
+{{- end }}

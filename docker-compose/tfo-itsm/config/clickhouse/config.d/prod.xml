@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<!--
+  ClickHouse server-level tuning — PRODUCTION / STAGING profile.
+  Goal: sustain high-volume log/trace ingestion with large batches and enough
+  merge throughput to keep part counts low.
+  See docs/wiki/08-operations/telemetry-ingestion-scaling.md.
+  Mounted at /etc/clickhouse-server/config.d via docker-compose.
+  Tune the absolute numbers to the node's real CPU/RAM before deploying.
+-->
+<clickhouse>
+    <!-- Let ClickHouse use most of a dedicated node. -->
+    <max_server_memory_usage_to_ram_ratio>0.8</max_server_memory_usage_to_ram_ratio>
+
+    <mark_cache_size>5368709120</mark_cache_size>          <!-- 5 GB -->
+    <uncompressed_cache_size>8589934592</uncompressed_cache_size> <!-- 8 GB -->
+
+    <!-- Larger pools so background merges keep up with sustained ingest. -->
+    <background_pool_size>16</background_pool_size>
+    <background_schedule_pool_size>16</background_schedule_pool_size>
+
+    <profiles>
+        <default>
+            <!-- Async insert defaults; the backend also sets these per-insert
+                 from env. Prod = larger batches for throughput efficiency. -->
+            <async_insert>1</async_insert>
+            <wait_for_async_insert>1</wait_for_async_insert>
+            <async_insert_busy_timeout_ms>1000</async_insert_busy_timeout_ms>
+            <async_insert_max_data_size>10000000</async_insert_max_data_size> <!-- 10 MB -->
+        </default>
+    </profiles>
+</clickhouse>

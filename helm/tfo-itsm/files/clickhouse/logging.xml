@@ -1,0 +1,58 @@
+<?xml version="1.0"?>
+<!--
+  ClickHouse internal logging control — applies to ALL profiles (dev + prod).
+  Without this, the system.*_log tables grow unbounded:
+    - system.text_log        hit 17 GiB in ~10h at level=trace
+    - system.trace_log_*     4.8 GiB
+    - system.part_log        2.3 GiB
+    - system.query_log       2.1 GiB
+  /var/log/clickhouse-server/*.log also ballooned to 1.9 GiB (uncapped rotation).
+
+  This file is mounted at /etc/clickhouse-server/config.d/logging.xml and is
+  read in addition to the profile-selected tuning.xml. Each *_log element
+  below raises the level above trace and/or applies a short TTL so ClickHouse
+  self-observability stops dominating disk usage.
+  The cleanup script (scripts/db-fresh.sh) also TRUNCATEs these tables and
+  runs ALTER TABLE ... MODIFY TTL for belt-and-suspenders on existing data.
+-->
+<clickhouse>
+    <text_log>
+        <level>warning</level>
+        <ttl>event_date + INTERVAL 1 DAY</ttl>
+    </text_log>
+
+    <trace_log>
+        <level>error</level>
+        <ttl>event_date + INTERVAL 1 DAY</ttl>
+    </trace_log>
+
+    <query_log>
+        <ttl>event_date + INTERVAL 1 DAY</ttl>
+    </query_log>
+
+    <query_views_log>
+        <ttl>event_date + INTERVAL 1 DAY</ttl>
+    </query_views_log>
+
+    <part_log>
+        <ttl>event_date + INTERVAL 1 DAY</ttl>
+    </part_log>
+
+    <metric_log>
+        <ttl>event_date + INTERVAL 2 DAY</ttl>
+    </metric_log>
+
+    <asynchronous_metric_log>
+        <ttl>event_date + INTERVAL 2 DAY</ttl>
+    </asynchronous_metric_log>
+
+    <processors_profile_log remove="remove" />
+
+    <opentelemetry_span_log remove="remove" />
+
+    <logger>
+        <level>warning</level>
+        <size>50M</size>
+        <count>3</count>
+    </logger>
+</clickhouse>

@@ -1,0 +1,6 @@
+# Placeholder env templates stay tracked despite the repository-wide ".env.*" rule.
+!.env.tfo-itsm.example
+!.env.tfo-itsm.*.example
+# docker-compose/.gitignore ignores **/config/; these mounted files are part of the stack.
+!config/
+!config/**

@@ -1,0 +1,35 @@
+{{- range $component := list .Values.backend .Values.frontend }}
+{{- if $component.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  {{- include "itsm.metadata" (dict "root" $ "name" $component.name "component" "autoscaling") | nindent 2 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $component.name }}
+  minReplicas: {{ $component.autoscaling.minReplicas }}
+  maxReplicas: {{ $component.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $component.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- if $component.podDisruptionBudget.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  {{- include "itsm.metadata" (dict "root" $ "name" $component.name "component" "disruption") | nindent 2 }}
+spec:
+  minAvailable: {{ $component.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "itsm.selectorLabels" (dict "root" $ "name" $component.name) | nindent 6 }}
+{{- end }}
+{{- end }}

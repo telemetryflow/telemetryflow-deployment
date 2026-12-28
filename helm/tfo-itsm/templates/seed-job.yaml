@@ -1,0 +1,72 @@
+{{- if .Values.seed.enabled }}
+{{- $hooks := "post-install" }}
+{{- if .Values.seed.runOnUpgrade }}
+{{- $hooks = "post-install,post-upgrade" }}
+{{- end }}
+{{- $core := "node backend/dist/database/postgres/seed-runner.js && node backend/dist/database/clickhouse/seed-runner.js" }}
+{{- $jobs := list (dict "name" "tfo-itsm-seed" "weight" "10" "command" $core) }}
+{{- if .Values.seed.sample.enabled }}
+{{- $sample := "node backend/dist/database/postgres/migration-runner.js --sample && node backend/dist/database/postgres/seed-runner.js --sample" }}
+{{- $jobs = append $jobs (dict "name" "tfo-itsm-seed-sample" "weight" "20" "command" $sample) }}
+{{- end }}
+{{- range $job := $jobs }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  {{- include "itsm.metadata" (dict "root" $ "name" $job.name "component" "seed") | nindent 2 }}
+  annotations:
+    helm.sh/hook: {{ $hooks }}
+    helm.sh/hook-weight: {{ $job.weight | quote }}
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        {{- include "itsm.selectorLabels" (dict "root" $ "name" $job.name) | nindent 8 }}
+    spec:
+      {{- include "itsm.imagePullSecrets" $ | nindent 6 }}
+      restartPolicy: Never
+      serviceAccountName: {{ $.Values.backend.serviceAccount.name }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- toYaml $.Values.backend.podSecurityContext | nindent 8 }}
+      initContainers:
+        {{- include "itsm.waitInitContainers" $ | nindent 8 }}
+        {{- include "itsm.migrateInitContainer" $ | nindent 8 }}
+      containers:
+        - name: seed
+          image: {{ include "itsm.backendImage" $ | quote }}
+          imagePullPolicy: {{ $.Values.backend.image.pullPolicy }}
+          command: ["sh", "-c", {{ $job.command | quote }}]
+          {{- include "itsm.backendEnvSources" $ | nindent 10 }}
+          {{- if $.Values.seed.sample.confirmProduction }}
+            - name: CONFIRM_PRODUCTION
+              value: "yes"
+          {{- end }}
+          securityContext:
+            {{- toYaml $.Values.backend.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml $.Values.seed.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: scripts
+          configMap:
+            name: {{ $.Values.backend.name }}-scripts
+      {{- with $.Values.backend.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $.Values.backend.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- end }}

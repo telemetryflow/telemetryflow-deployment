@@ -1,0 +1,124 @@
+# Deploy ITSM
+#
+# Deploys TelemetryFlow ITSM (helm/tfo-itsm) on demand. There is no schedule.
+#
+#   environment -> demo | staging | production | eks-staging | eks-production
+#   mode        -> fresh  (deploy-itsm.sh, helm upgrade --install)
+#                  update (update-itsm.sh, data-safe, release must exist)
+#   topology    -> own | shared
+#
+# Secrets per environment (suffix = environment upper-cased, '-' -> '_'):
+#   KUBE_CONFIG_<ENV>  base64 kubeconfig (required)
+#   ITSM_VALUES_<ENV>  base64 of a Helm values file with secrets.data, required
+#                      where the overlay has secrets.create=true. Own and shared
+#                      topologies need different VALKEY_PASSWORD values.
+#   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY  ECR pull, refreshed each run
+#
+# RUNNER: repo var ITSM_RUNNER (or DEMO_RUNNER) for a self-hosted label.
+
+name: Deploy ITSM
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        type: choice
+        options: [demo, staging, production, eks-staging, eks-production]
+        default: demo
+      mode:
+        description: "Deploy lane"
+        type: choice
+        options: [fresh, update]
+        default: update
+      topology:
+        description: "own = datastores in telemetryflow; shared = reuse platform stores"
+        type: choice
+        options: [own, shared]
+        default: own
+      image_tag:
+        description: "Image tag for backend and frontend (empty = overlay value)"
+        type: string
+        default: ""
+
+concurrency:
+  group: deploy-itsm-${{ github.event.inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NAMESPACE: telemetryflow
+  AWS_REGION: ap-southeast-1
+
+jobs:
+  deploy:
+    name: Deploy ITSM (${{ github.event.inputs.environment }})
+    runs-on: ${{ vars.ITSM_RUNNER || vars.DEMO_RUNNER || 'ubuntu-latest' }}
+    environment:
+      name: ${{ github.event.inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ github.event.inputs.environment }}
+      DEPLOY_MODE: ${{ github.event.inputs.mode }}
+      MODE: ${{ github.event.inputs.topology }}
+      IMAGE_TAG: ${{ github.event.inputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: v1.31.0
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure kubeconfig and secret values
+        env:
+          KUBE_B64: ${{ secrets[format('KUBE_CONFIG_{0}', github.event.inputs.environment == 'eks-staging' && 'EKS_STAGING' || github.event.inputs.environment == 'eks-production' && 'EKS_PRODUCTION' || github.event.inputs.environment)] }}
+          VALUES_B64: ${{ secrets[format('ITSM_VALUES_{0}', github.event.inputs.environment == 'eks-staging' && 'EKS_STAGING' || github.event.inputs.environment == 'eks-production' && 'EKS_PRODUCTION' || github.event.inputs.environment)] }}
+        run: |
+          if [ -z "$KUBE_B64" ]; then
+            echo "::error::missing KUBE_CONFIG secret for environment '$ENVIRONMENT'"; exit 1
+          fi
+          umask 077
+          mkdir -p "$HOME/.kube"
+          echo "$KUBE_B64" | base64 -d > "$HOME/.kube/config"
+          if [ -n "$VALUES_B64" ]; then
+            echo "$VALUES_B64" | base64 -d > "$RUNNER_TEMP/itsm-values.yaml"
+          fi
+
+      - name: Deploy
+        run: |
+          case "$DEPLOY_MODE" in
+            fresh)  script=itsm/scripts/deploy-itsm.sh ;;
+            update) script=itsm/scripts/update-itsm.sh ;;
+            *) echo "::error::unknown mode"; exit 1 ;;
+          esac
+          args=()
+          [ -f "$RUNNER_TEMP/itsm-values.yaml" ] && args+=(-f "$RUNNER_TEMP/itsm-values.yaml")
+          if [ -n "$IMAGE_TAG" ]; then
+            args+=(--set-string "backend.image.tag=$IMAGE_TAG" --set-string "frontend.image.tag=$IMAGE_TAG")
+          fi
+          ECR_PASSWORD="$(aws ecr get-login-password --region "$AWS_REGION")"
+          echo "::add-mask::$ECR_PASSWORD"
+          export ECR_PASSWORD
+          bash "$script" "$ENVIRONMENT" "${args[@]}"
+
+      - name: Pod status
+        if: always()
+        run: kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/part-of=telemetryflow-itsm
+
+      - name: Cleanup
+        if: always()
+        run: rm -f "$HOME/.kube/config" "$RUNNER_TEMP/itsm-values.yaml"

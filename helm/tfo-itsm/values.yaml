@@ -1,35 +1,481 @@
-replicaCount:
-  backend: 2
-  frontend: 2
+##############################################################################
+# TelemetryFlow ITSM — base chart values
+#
+# App tier: NestJS backend (:3000, health at /health, API under /api/v2) and a
+# Vue SPA on unprivileged nginx (:8080) that proxies /api to the backend.
+#
+# Default = SHARED mode: PostgreSQL, ClickHouse and Valkey are the platform
+# stores in "observability", isolated by database name and Valkey DB index.
+# OWN mode (datastores.enabled=true) deploys them in this release.
+#
+# Overlays: helm/values/<env>/tfo-itsm-<env>[-shared].yaml
+##############################################################################
 
-image:
-  backend:
-    repository: telemetryflow/itsm-backend
-    tag: "2.6.0"
+global:
+  namespace: telemetryflow
+  environment: demo
+  imagePullSecrets: []
+  labels: {}
+
+# The namespace is shared with other releases; scripts use --create-namespace.
+namespace:
+  create: false
+
+# Rendered only when a password is passed (--set imagePullSecrets.ecr.password=...).
+# The name is ITSM's own: another release in this namespace may hold the ECR secret.
+imagePullSecrets:
+  ecr:
+    enabled: true
+    name: tfo-itsm-ecr-secret
+    registry: "112233445566.dkr.ecr.ap-southeast-1.amazonaws.com"
+    username: "AWS"
+
+backend:
+  name: tfo-itsm-backend
+  replicas: 1
+
+  image:
+    repository: 112233445566.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-itsm-backend
+    tag: "3.1.0"
     pullPolicy: IfNotPresent
-  frontend:
-    repository: telemetryflow/itsm-frontend
-    tag: "2.6.0"
-    pullPolicy: IfNotPresent
 
-service:
-  backend:
-    port: 3100
-  frontend:
-    port: 80
+  serviceAccount:
+    name: tfo-itsm-backend
+    # e.g. an IRSA role when attachments go to AWS S3 without static keys
+    annotations: {}
 
-autoscaling:
+  service:
+    type: ClusterIP
+  ports:
+    http: 3000
+
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "2"
+      memory: "2Gi"
+
+  # Crons claim their work in the database, so more than one replica is safe.
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 75
+
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: 1
+
+  # Image user "nestjs" (1001).
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    fsGroup: 1001
+    seccompProfile:
+      type: RuntimeDefault
+
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+
+  initContainers:
+    postgresClient:
+      image: postgres:18-alpine
+    waiter:
+      image: busybox:1.37
+    runMigrations:
+      enabled: true
+
+  startupProbe:
+    httpGet:
+      path: /health
+      port: http
+    periodSeconds: 5
+    failureThreshold: 60
+  livenessProbe:
+    httpGet:
+      path: /health
+      port: http
+    periodSeconds: 30
+    timeoutSeconds: 10
+    failureThreshold: 3
+  readinessProbe:
+    httpGet:
+      path: /health
+      port: http
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+
+  # Direct API access is optional: the frontend already proxies /api.
+  ingress:
+    enabled: false
+    className: traefik
+    annotations:
+      nginx.ingress.kubernetes.io/proxy-body-size: "26m"
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    hosts:
+      - host: api-itsm.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+
+  nodeSelector:
+    telemetryflow.io/role: workload
+  affinity: {}
+  tolerations: []
+
+  # Non-secret runtime configuration (ConfigMap).
+  env:
+    NODE_ENV: "production"
+    PORT: "3000"
+    TZ: "Asia/Jakarta"
+    # One hop: the bundled nginx (or the ingress, for the direct API host).
+    TRUST_PROXY: "1"
+    APP_URL: "https://itsm.telemetryflow.id"
+    # Empty = same origin only.
+    CORS_ORIGIN: ""
+    SWAGGER_ENABLED: "false"
+    REGISTRATION_MODE: "invite"
+    TELEMETRYFLOW_USE_MOCK: "false"
+    TELEMETRYFLOW_LIMIT_DATA: "50000"
+    TELEMETRYFLOW_LIMIT_DATA_MAX: "100000"
+    TELEMETRYFLOW_SCAN_LIMIT_DATA: "5000000"
+
+    # PostgreSQL (shared server, own database)
+    POSTGRES_HOST: "postgresql.observability.svc.cluster.local"
+    POSTGRES_PORT: "5432"
+    POSTGRES_DB: "telemetryflow_itsm_db"
+    POSTGRES_USERNAME: "postgres"
+
+    # ClickHouse (shared server, own database, created by the migration runner)
+    CLICKHOUSE_HOST: "clickhouse.observability.svc.cluster.local"
+    CLICKHOUSE_PORT: "8123"
+    CLICKHOUSE_DB: "telemetryflow_itsm_db"
+    CLICKHOUSE_USER: "tfo_admin"
+    CLICKHOUSE_LOGS_ENABLED: "false"
+
+    # Sessions, cache, rate limits. Sessions must not be evicted, so shared mode
+    # uses the noeviction queue-valkey with its own DB indexes.
+    VALKEY_HOST: "queue-valkey.observability.svc.cluster.local"
+    VALKEY_PORT: "6379"
+    VALKEY_SESSION_DB: "8"
+    VALKEY_DB: "9"
+    VALKEY_RATE_LIMIT_DB: "10"
+    REDIS_HOST: "queue-valkey.observability.svc.cluster.local"
+    REDIS_PORT: "6379"
+
+    # BullMQ
+    BULLMQ_VALKEY_HOST: "queue-valkey.observability.svc.cluster.local"
+    BULLMQ_VALKEY_PORT: "6379"
+    BULLMQ_VALKEY_DB: "7"
+    BULLMQ_CONCURRENCY: "5"
+
+    CACHE_L1_ENABLED: "true"
+    CACHE_L2_ENABLED: "true"
+    CACHE_L2_PROVIDER: "valkey"
+    CACHE_KEY_PREFIX: "tfo:itsm:cache:"
+
+    JWT_ACCESS_EXPIRY: "24h"
+    JWT_REFRESH_EXPIRY: "30d"
+    SSO_ENABLED: "false"
+    SSO_LOGIN_PROVIDER_IDS: ""
+
+    # Attachments. With objectStorage.rustfs.enabled the endpoint is set for you.
+    # For AWS S3 disable it, leave the endpoint empty and name your bucket.
+    OBJECT_STORAGE_ENDPOINT: ""
+    OBJECT_STORAGE_REGION: "us-east-1"
+    OBJECT_STORAGE_BUCKET: "tfo-itsm-attachments"
+    OBJECT_STORAGE_FORCE_PATH_STYLE: ""
+    ATTACHMENT_QUOTA_MB: "5120"
+    UPLOAD_ALLOWED_TYPES: ""
+    UPLOAD_MAX_FILE_MB: ""
+    UPLOAD_MAX_DOCUMENT_MB: ""
+    UPLOAD_MAX_IMPORT_MB: ""
+    UPLOAD_MAX_FILES: ""
+
+    INCIDENT_AUTO_OPEN_LIMIT: "20"
+    INCIDENT_AUTO_OPEN_WINDOW_MINUTES: "10"
+
+    ALERT_SNAPSHOT_STORAGE_PATH: "/app/storage/alert-snapshots"
+
+    SMTP_ENABLED: "false"
+    SMTP_HOST: ""
+    SMTP_PORT: "587"
+    SMTP_SECURE: "false"
+    SMTP_FROM_ADDRESS: ""
+    SMTP_FROM_NAME: "TelemetryFlow ITSM"
+    SMTP_ALLOWED_INTERNAL_HOSTS: ""
+
+    # TelemetryFlow's own AI provider; all empty = none.
+    TELEMETRYFLOW_AI_PROVIDER: ""
+    TELEMETRYFLOW_AI_MODEL: ""
+    TELEMETRYFLOW_AI_BASE_URL: ""
+
+    LOGGER_TYPE: "winston"
+    LOG_LEVEL: "info"
+    LOG_PRETTY_PRINT: "false"
+    LOG_FILE_ENABLED: "false"
+
+    OTEL_ENABLED: "false"
+    OTEL_SERVICE_NAME: "telemetryflow-itsm"
+    OTEL_EXPORTER_OTLP_ENDPOINT: ""
+
+frontend:
   enabled: true
-  minReplicas: 2
-  maxReplicas: 10
-  targetCPUUtilizationPercentage: 70
+  name: tfo-itsm-viz
+  replicas: 1
 
-env:
-  NODE_ENV: production
-  API_PORT: "3100"
-  POSTGRES_HOST: postgres
-  POSTGRES_PORT: "5432"
-  POSTGRES_DB: telemetryflow_itsm
-  CLICKHOUSE_HOST: clickhouse
-  VALKEY_URL: redis://valkey:6379
-  NATS_URL: nats://nats:4222
+  image:
+    repository: 112233445566.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-itsm-frontend
+    tag: "3.1.0"
+    pullPolicy: IfNotPresent
+
+  service:
+    type: ClusterIP
+  ports:
+    http: 8080
+
+  # Proxies whose X-Forwarded-For nginx believes (ingress controller, edge LB).
+  # Narrow this to your pod/LB CIDRs.
+  realIpFrom:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+
+  resources:
+    requests:
+      cpu: "50m"
+      memory: "64Mi"
+    limits:
+      cpu: "300m"
+      memory: "256Mi"
+
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 75
+
+  podDisruptionBudget:
+    enabled: false
+    minAvailable: 1
+
+  # Image user "nginx" (101).
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 101
+    runAsGroup: 101
+    seccompProfile:
+      type: RuntimeDefault
+
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+
+  livenessProbe:
+    httpGet:
+      path: /health
+      port: http
+    initialDelaySeconds: 5
+    periodSeconds: 30
+  readinessProbe:
+    httpGet:
+      path: /health
+      port: http
+    periodSeconds: 10
+
+  ingress:
+    enabled: true
+    className: traefik
+    annotations:
+      nginx.ingress.kubernetes.io/proxy-body-size: "26m"
+      nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+      nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    hosts:
+      - host: itsm.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+
+  nodeSelector:
+    telemetryflow.io/role: workload
+  affinity: {}
+  tolerations: []
+
+  # Browser-visible runtime settings (runtime-config.js). Never put secrets here.
+  # Empty values keep the built-in defaults.
+  env:
+    TELEMETRYFLOW_LIMIT_DATA: ""
+    TELEMETRYFLOW_LIMIT_DATA_MAX: ""
+    TELEMETRYFLOW_THEME_MODE: ""
+    TELEMETRYFLOW_COLOR_THEME: ""
+    TELEMETRYFLOW_LINK_TERMS: ""
+    TELEMETRYFLOW_LINK_PRIVACY: ""
+
+# Core seed: tenancy, roles, default users, templates. First install only unless
+# runOnUpgrade. Sample data is never loaded by default.
+seed:
+  enabled: true
+  runOnUpgrade: false
+  sample:
+    enabled: false
+    # Required by the backend to load sample data with NODE_ENV=production.
+    confirmProduction: false
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "256Mi"
+    limits:
+      cpu: "1"
+      memory: "1Gi"
+
+# S3-compatible storage for attachments: RustFS in this release, or external S3.
+objectStorage:
+  rustfs:
+    enabled: true
+    name: tfo-itsm-rustfs
+    image: rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    clientImage: amazon/aws-cli:2.44.8@sha256:907b541299a1205cec6fb80ac7c4aec3c7bff7159b1cf5e2241a03fe253e60a1
+    port: 9000
+    persistence:
+      size: 20Gi
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "256Mi"
+      limits:
+        cpu: "1"
+        memory: "1Gi"
+
+# OWN mode: a single-instance stack in this namespace.
+datastores:
+  enabled: false
+  storageClass: ""
+  nodeSelector:
+    telemetryflow.io/role: workload
+
+  # Replaces these backend.env entries when datastores.enabled.
+  backendEnv:
+    POSTGRES_HOST: "tfo-itsm-postgres"
+    POSTGRES_USERNAME: "telemetryflow_itsm"
+    POSTGRES_DB: "telemetryflow_itsm"
+    CLICKHOUSE_HOST: "tfo-itsm-clickhouse"
+    CLICKHOUSE_USER: "telemetryflow_itsm"
+    CLICKHOUSE_DB: "telemetryflow_itsm"
+    VALKEY_HOST: "tfo-itsm-valkey"
+    REDIS_HOST: "tfo-itsm-valkey"
+    BULLMQ_VALKEY_HOST: "tfo-itsm-queue-valkey"
+    VALKEY_SESSION_DB: "0"
+    VALKEY_DB: "1"
+    VALKEY_RATE_LIMIT_DB: "3"
+    BULLMQ_VALKEY_DB: "0"
+
+  postgres:
+    name: tfo-itsm-postgres
+    image: postgres:18-alpine
+    ports:
+      postgres: 5432
+    persistence:
+      size: 20Gi
+    resources:
+      requests:
+        cpu: "250m"
+        memory: "512Mi"
+      limits:
+        cpu: "1"
+        memory: "2Gi"
+
+  clickhouse:
+    name: tfo-itsm-clickhouse
+    image: clickhouse/clickhouse-server:26.7
+    ports:
+      http: 8123
+      native: 9000
+    persistence:
+      size: 20Gi
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "1Gi"
+      limits:
+        cpu: "2"
+        memory: "4Gi"
+
+  valkey:
+    name: tfo-itsm-valkey
+    image: valkey/valkey:9-alpine
+    ports:
+      valkey: 6379
+    maxMemory: "512mb"
+    persistence:
+      size: 5Gi
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "128Mi"
+      limits:
+        cpu: "500m"
+        memory: "768Mi"
+
+  queueValkey:
+    name: tfo-itsm-queue-valkey
+    image: valkey/valkey:9-alpine
+    ports:
+      valkey: 6379
+    maxMemory: "512mb"
+    persistence:
+      size: 5Gi
+    resources:
+      requests:
+        cpu: "100m"
+        memory: "256Mi"
+      limits:
+        cpu: "500m"
+        memory: "768Mi"
+
+##############################################################################
+# Secrets. secrets.create=false (production) = provide the Secret below through
+# External Secrets / Vault with the same keys. Generate values with
+# itsm/scripts/generate-itsm-env.sh. Never commit real values.
+#
+# Keep the encryption keys and TICKET_FINGERPRINT_KEY stable: changing them
+# makes stored data unreadable.
+##############################################################################
+secrets:
+  create: true
+  name: tfo-itsm-backend-secrets
+  data:
+    POSTGRES_PASSWORD: "<CHANGE_ME>"
+    CLICKHOUSE_PASSWORD: "<CHANGE_ME>"
+    # Also used as REDIS_PASSWORD and BULLMQ_VALKEY_PASSWORD. Shared stores
+    # without authentication: set it to "".
+    VALKEY_PASSWORD: "<CHANGE_ME>"
+    JWT_SECRET: "<CHANGE_ME>"
+    JWT_REFRESH_SECRET: "<CHANGE_ME>"
+    SESSION_SECRET: "<CHANGE_ME>"
+    ENCRYPTION_KEY: "<CHANGE_ME>"
+    API_KEY_HASH_SECRET: "<CHANGE_ME>"
+    MFA_ENCRYPTION_KEY: "<CHANGE_ME>"
+    LLM_ENCRYPTION_KEY: "<CHANGE_ME>"
+    ITSM_ENCRYPTION_KEY: "<CHANGE_ME>"
+    TICKET_FINGERPRINT_KEY: "<CHANGE_ME>"
+    # 12+ characters, or the default users are not created.
+    SEED_DEFAULT_PASSWORD: "<CHANGE_ME>"
+    OBJECT_STORAGE_ACCESS_KEY_ID: "<CHANGE_ME>"
+    OBJECT_STORAGE_SECRET_ACCESS_KEY: "<CHANGE_ME>"
+    SMTP_USER: ""
+    SMTP_PASSWORD: ""
+    TELEMETRYFLOW_AI_API_KEY: ""
+    # Both set = BullMQ board at /admin/queues; either empty = not mounted.
+    BULL_BOARD_USER: ""
+    BULL_BOARD_PASSWORD: ""

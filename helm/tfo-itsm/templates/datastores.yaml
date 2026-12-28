@@ -1,0 +1,242 @@
+{{- if .Values.datastores.enabled }}
+{{- $secret := .Values.secrets.name }}
+{{- $env := include "itsm.backendEnv" . | fromYaml }}
+{{- $d := .Values.datastores }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "itsm.metadata" (dict "root" . "name" (printf "%s-config" $d.clickhouse.name) "component" "datastore") | nindent 2 }}
+data:
+  logging.xml: |
+    {{- .Files.Get "files/clickhouse/logging.xml" | nindent 4 }}
+  tuning.xml: |
+    {{- .Files.Get "files/clickhouse/tuning.xml" | nindent 4 }}
+{{- range $store := list $d.postgres $d.clickhouse $d.valkey $d.queueValkey }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "itsm.metadata" (dict "root" $ "name" $store.name "component" "datastore") | nindent 2 }}
+spec:
+  clusterIP: None
+  ports:
+    {{- range $portName, $port := $store.ports }}
+    - name: {{ $portName }}
+      port: {{ $port }}
+      targetPort: {{ $port }}
+    {{- end }}
+  selector:
+    {{- include "itsm.selectorLabels" (dict "root" $ "name" $store.name) | nindent 4 }}
+{{- end }}
+---
+# PostgreSQL
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  {{- include "itsm.metadata" (dict "root" . "name" $d.postgres.name "component" "datastore") | nindent 2 }}
+spec:
+  serviceName: {{ $d.postgres.name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "itsm.selectorLabels" (dict "root" . "name" $d.postgres.name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "itsm.selectorLabels" (dict "root" . "name" $d.postgres.name) | nindent 8 }}
+        app.kubernetes.io/component: datastore
+    spec:
+      {{- include "itsm.imagePullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: postgres
+          image: {{ $d.postgres.image }}
+          ports:
+            - containerPort: {{ $d.postgres.ports.postgres }}
+          env:
+            - name: POSTGRES_USER
+              value: {{ $env.POSTGRES_USERNAME | quote }}
+            - name: POSTGRES_DB
+              value: {{ $env.POSTGRES_DB | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: POSTGRES_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml $d.postgres.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      {{- with $d.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $d.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $d.postgres.persistence.size }}
+---
+# ClickHouse
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  {{- include "itsm.metadata" (dict "root" . "name" $d.clickhouse.name "component" "datastore") | nindent 2 }}
+spec:
+  serviceName: {{ $d.clickhouse.name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "itsm.selectorLabels" (dict "root" . "name" $d.clickhouse.name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "itsm.selectorLabels" (dict "root" . "name" $d.clickhouse.name) | nindent 8 }}
+        app.kubernetes.io/component: datastore
+      annotations:
+        checksum/config: {{ printf "%s%s" (.Files.Get "files/clickhouse/logging.xml") (.Files.Get "files/clickhouse/tuning.xml") | sha256sum }}
+    spec:
+      {{- include "itsm.imagePullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: clickhouse
+          image: {{ $d.clickhouse.image }}
+          ports:
+            - name: http
+              containerPort: {{ $d.clickhouse.ports.http }}
+            - name: native
+              containerPort: {{ $d.clickhouse.ports.native }}
+          env:
+            - name: CLICKHOUSE_DB
+              value: {{ $env.CLICKHOUSE_DB | quote }}
+            - name: CLICKHOUSE_USER
+              value: {{ $env.CLICKHOUSE_USER | quote }}
+            - name: CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: CLICKHOUSE_PASSWORD
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml $d.clickhouse.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/clickhouse
+            - name: config
+              mountPath: /etc/clickhouse-server/config.d/logging.xml
+              subPath: logging.xml
+              readOnly: true
+            - name: config
+              mountPath: /etc/clickhouse-server/config.d/tuning.xml
+              subPath: tuning.xml
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $d.clickhouse.name }}-config
+      {{- with $d.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $d.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $d.clickhouse.persistence.size }}
+{{- /* Valkey: sessions and cache. queue-Valkey: BullMQ. Neither may evict. */}}
+{{- range $store := list $d.valkey $d.queueValkey }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  {{- include "itsm.metadata" (dict "root" $ "name" $store.name "component" "datastore") | nindent 2 }}
+spec:
+  serviceName: {{ $store.name }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "itsm.selectorLabels" (dict "root" $ "name" $store.name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "itsm.selectorLabels" (dict "root" $ "name" $store.name) | nindent 8 }}
+        app.kubernetes.io/component: datastore
+    spec:
+      {{- include "itsm.imagePullSecrets" $ | nindent 6 }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: valkey
+          image: {{ $store.image }}
+          command:
+            - sh
+            - -c
+            - >-
+              exec docker-entrypoint.sh valkey-server --requirepass "$VALKEY_PASSWORD"
+              --maxmemory {{ $store.maxMemory }} --maxmemory-policy noeviction
+              --appendonly yes --appendfsync everysec
+          ports:
+            - containerPort: {{ $store.ports.valkey }}
+          env:
+            - name: VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: VALKEY_PASSWORD
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=\"$VALKEY_PASSWORD\" valkey-cli ping | grep -q PONG"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml $store.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      {{- with $d.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $d.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $store.persistence.size }}
+{{- end }}
+{{- end }}

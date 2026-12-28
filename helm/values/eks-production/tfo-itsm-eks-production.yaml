@@ -1,0 +1,59 @@
+##############################################################################
+# TelemetryFlow ITSM — eks-production overlay, OWN mode (https://itsm-eks.telemetryflow.id)
+#
+# OWN: app tier, datastores and RustFS, all in the telemetryflow namespace.
+#
+# Usage: bash itsm/scripts/deploy-itsm.sh eks-production
+#
+# Secrets are not chart-managed: provision tfo-itsm-backend-secrets (ESO/Vault).
+##############################################################################
+
+global:
+  namespace: telemetryflow
+  environment: eks-production
+
+datastores:
+  enabled: true
+  storageClass: "gp3"
+
+backend:
+  replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  ingress:
+    enabled: false
+    className: nginx
+    hosts:
+      - host: api-itsm-eks.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: telemetryflow-itsm-backend-tls
+        hosts:
+          - api-itsm-eks.telemetryflow.id
+  env:
+    APP_URL: "https://itsm-eks.telemetryflow.id"
+    LOG_LEVEL: "warn"
+
+frontend:
+  replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  ingress:
+    enabled: true
+    className: nginx
+    hosts:
+      - host: itsm-eks.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: telemetryflow-itsm-viz-tls
+        hosts:
+          - itsm-eks.telemetryflow.id
+
+secrets:
+  create: false

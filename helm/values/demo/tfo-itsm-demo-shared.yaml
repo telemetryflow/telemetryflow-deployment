@@ -1,0 +1,65 @@
+##############################################################################
+# TelemetryFlow ITSM — demo overlay, SHARED mode (https://itsm.telemetryflow.id)
+#
+# SHARED: app tier (plus RustFS) here; PostgreSQL, ClickHouse and Valkey are the
+# platform stores in the observability namespace.
+#
+# Usage: bash itsm/scripts/deploy-itsm-shared.sh demo
+#
+# Secrets are placeholders. Run itsm/scripts/generate-itsm-env.sh or fill them in.
+##############################################################################
+
+global:
+  namespace: telemetryflow
+  environment: demo
+
+datastores:
+  enabled: false
+  storageClass: ""
+
+backend:
+  replicas: 1
+  ingress:
+    enabled: true
+    className: traefik
+    hosts:
+      - host: api-itsm.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+  env:
+    APP_URL: "https://itsm.telemetryflow.id"
+    LOG_LEVEL: "info"
+    SWAGGER_ENABLED: "true"
+
+frontend:
+  replicas: 1
+  ingress:
+    enabled: true
+    className: traefik
+    hosts:
+      - host: itsm.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+
+secrets:
+  create: true
+  data:
+    POSTGRES_PASSWORD: "<CHANGE_ME>"
+    CLICKHOUSE_PASSWORD: "<CHANGE_ME>"
+    VALKEY_PASSWORD: ""
+    JWT_SECRET: "<CHANGE_ME>"
+    JWT_REFRESH_SECRET: "<CHANGE_ME>"
+    SESSION_SECRET: "<CHANGE_ME>"
+    ENCRYPTION_KEY: "<CHANGE_ME>"
+    API_KEY_HASH_SECRET: "<CHANGE_ME>"
+    MFA_ENCRYPTION_KEY: "<CHANGE_ME>"
+    LLM_ENCRYPTION_KEY: "<CHANGE_ME>"
+    ITSM_ENCRYPTION_KEY: "<CHANGE_ME>"
+    TICKET_FINGERPRINT_KEY: "<CHANGE_ME>"
+    SEED_DEFAULT_PASSWORD: "<CHANGE_ME>"
+    OBJECT_STORAGE_ACCESS_KEY_ID: "<CHANGE_ME>"
+    OBJECT_STORAGE_SECRET_ACCESS_KEY: "<CHANGE_ME>"

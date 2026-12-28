@@ -1,0 +1,13 @@
+{{- range $key, $cfg := .Values.imagePullSecrets }}
+{{- if and $cfg.enabled $cfg.password }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  {{- include "itsm.metadata" (dict "root" $ "name" $cfg.name "component" "registry") | nindent 2 }}
+type: kubernetes.io/dockerconfigjson
+data:
+  {{- $auth := printf "%s:%s" $cfg.username $cfg.password | b64enc }}
+  .dockerconfigjson: {{ dict "auths" (dict $cfg.registry (dict "username" $cfg.username "password" $cfg.password "auth" $auth)) | toJson | b64enc }}
+{{- end }}
+{{- end }}

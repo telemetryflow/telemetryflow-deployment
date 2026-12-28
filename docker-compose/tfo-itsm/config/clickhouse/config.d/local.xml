@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<!--
+  ClickHouse server-level tuning — LOCAL DEVELOPMENT profile.
+  Goal: run comfortably inside a small docker-compose container (≈2 vCPU / 4 GB)
+  without starving Postgres / Valkey / backend on a laptop.
+  See docs/wiki/08-operations/telemetry-ingestion-scaling.md.
+  Mounted at /etc/clickhouse-server/config.d via docker-compose.
+-->
+<clickhouse>
+    <!-- Give ClickHouse most of the container RAM. The server budget
+         (ratio × container RAM) must cover BOTH the caches below AND live
+         insert/merge/materialized-view work — on a ~1 GB container, 0.5 left
+         only ~525 MiB, and the caches alone (see below) nearly filled it,
+         starving inserts (OOM on a 20-row insert once it fans out to the MVs). -->
+    <max_server_memory_usage_to_ram_ratio>0.8</max_server_memory_usage_to_ram_ratio>
+
+    <!-- Keep caches TINY on a dev box: they are counted inside the server memory
+         budget, so large caches directly steal headroom from inserts + MV
+         materialization. 256 MB + 256 MB previously consumed ~all of the budget. -->
+    <mark_cache_size>67108864</mark_cache_size>          <!-- 64 MB -->
+    <uncompressed_cache_size>0</uncompressed_cache_size> <!-- disabled (read-path optimization only) -->
+
+    <!-- NOTE: do NOT shrink background_pool_size here. ClickHouse requires
+         background_pool_size * background_merges_mutations_concurrency_ratio
+         >= number_of_free_entries_in_pool_to_execute_mutation (default 20),
+         so a small value (e.g. 4) fails startup with BAD_ARGUMENTS. Leave the
+         merge pools at their defaults on a dev box. -->
+
+    <profiles>
+        <default>
+            <!-- Async insert defaults; the backend also sets these per-insert
+                 from env, this is the server-side safety net. Local = flush fast,
+                 small buffer, so new logs/traces appear in the UI quickly. -->
+            <async_insert>1</async_insert>
+            <wait_for_async_insert>1</wait_for_async_insert>
+            <async_insert_busy_timeout_ms>200</async_insert_busy_timeout_ms>
+            <async_insert_max_data_size>1000000</async_insert_max_data_size> <!-- 1 MB -->
+        </default>
+    </profiles>
+</clickhouse>

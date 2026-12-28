@@ -1,0 +1,60 @@
+##############################################################################
+# TelemetryFlow ITSM — production overlay, SHARED mode (https://itsm-prod.telemetryflow.id)
+#
+# SHARED: app tier (plus RustFS) here; PostgreSQL, ClickHouse and Valkey are the
+# platform stores in the observability namespace.
+#
+# Usage: bash itsm/scripts/deploy-itsm-shared.sh production
+#
+# Secrets are not chart-managed: provision tfo-itsm-backend-secrets (ESO/Vault).
+##############################################################################
+
+global:
+  namespace: telemetryflow
+  environment: production
+
+datastores:
+  enabled: false
+  storageClass: ""
+
+backend:
+  replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  ingress:
+    enabled: false
+    className: traefik
+    hosts:
+      - host: api-itsm-prod.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: telemetryflow-itsm-backend-tls
+        hosts:
+          - api-itsm-prod.telemetryflow.id
+  env:
+    APP_URL: "https://itsm-prod.telemetryflow.id"
+    LOG_LEVEL: "warn"
+
+frontend:
+  replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  ingress:
+    enabled: true
+    className: traefik
+    hosts:
+      - host: itsm-prod.telemetryflow.id
+        paths:
+          - path: /
+            pathType: Prefix
+    tls:
+      - secretName: telemetryflow-itsm-viz-tls
+        hosts:
+          - itsm-prod.telemetryflow.id
+
+secrets:
+  create: false

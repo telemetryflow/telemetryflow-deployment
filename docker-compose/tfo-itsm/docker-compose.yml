@@ -1,0 +1,494 @@
+#================================================================================================
+# TelemetryFlow ITSM - Docker Compose (published images, no source checkout needed)
+# PostgreSQL + ClickHouse + Valkey + queue-Valkey + RustFS + Backend + Frontend
+#
+# PROFILES:
+# - core:       postgres, clickhouse, valkey, queue-valkey, migrate, backend, frontend
+# - storage:    RustFS for attachments (leave it out to use AWS S3)
+# - monitoring: tfo-collector, tfo-agent, jaeger
+# - seed:       one-off core data (first install)
+# - sample:     one-off demo data (never part of an install)
+#
+# QUICK START:
+#   cp .env.tfo-itsm.example .env        # fill in every empty secret
+#   docker compose run --rm seed         # first install: migrations + core data
+#   docker compose up -d
+#   open http://localhost:8300
+#================================================================================================
+name: tfo-itsm-deploy
+
+networks:
+  telemetryflow_itsm_net:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  clickhouse-data:
+  clickhouse-logs:
+  valkey-data:
+  queue-valkey-data:
+  backend-storage:
+  rustfs-data:
+  tfo-agent-data:
+
+#================================================================================================
+# SHARED SETTINGS
+#================================================================================================
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-backend-env: &backend-env
+  NODE_ENV: ${NODE_ENV:-production}
+  TELEMETRYFLOW_USE_MOCK: ${TELEMETRYFLOW_USE_MOCK:-false}
+  TZ: ${TZ:-UTC}
+  PORT: "3000"
+  TELEMETRYFLOW_LIMIT_DATA: ${TELEMETRYFLOW_LIMIT_DATA:-50000}
+  TELEMETRYFLOW_LIMIT_DATA_MAX: ${TELEMETRYFLOW_LIMIT_DATA_MAX:-100000}
+  TELEMETRYFLOW_SCAN_LIMIT_DATA: ${TELEMETRYFLOW_SCAN_LIMIT_DATA:-5000000}
+  # One hop: the bundled nginx. Raise it if another proxy sits in front.
+  TRUST_PROXY: ${TRUST_PROXY:-1}
+  CORS_ORIGIN: ${CORS_ORIGIN:-}
+  SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+  ALERT_SNAPSHOT_STORAGE_PATH: /app/storage/alert-snapshots
+  APP_URL: ${APP_URL:-http://localhost:8300}
+
+  # PostgreSQL
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: ${POSTGRES_DB:-telemetryflow_itsm}
+  POSTGRES_USERNAME: ${POSTGRES_USERNAME:-telemetryflow_itsm}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+
+  # ClickHouse
+  CLICKHOUSE_HOST: clickhouse
+  CLICKHOUSE_PORT: "8123"
+  CLICKHOUSE_DB: ${CLICKHOUSE_DB:-telemetryflow_itsm}
+  CLICKHOUSE_USER: ${CLICKHOUSE_USER:-telemetryflow_itsm}
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}
+  CLICKHOUSE_LOGS_ENABLED: ${CLICKHOUSE_LOGS_ENABLED:-false}
+
+  # Valkey: sessions, cache and rate limits
+  VALKEY_HOST: valkey
+  VALKEY_PORT: "6379"
+  VALKEY_PASSWORD: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
+  VALKEY_SESSION_DB: "0"
+  VALKEY_DB: "1"
+  VALKEY_RATE_LIMIT_DB: "3"
+  REDIS_HOST: valkey
+  REDIS_PORT: "6379"
+  REDIS_PASSWORD: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
+
+  # BullMQ: its own instance, so queued jobs are never evicted
+  BULLMQ_VALKEY_HOST: queue-valkey
+  BULLMQ_VALKEY_PORT: "6379"
+  BULLMQ_VALKEY_PASSWORD: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
+  BULLMQ_VALKEY_DB: "0"
+  BULLMQ_CONCURRENCY: ${BULLMQ_CONCURRENCY:-5}
+
+  # Cache L1/L2
+  CACHE_L2_PROVIDER: valkey
+  CACHE_L1_ENABLED: ${CACHE_L1_ENABLED:-true}
+  CACHE_L2_ENABLED: ${CACHE_L2_ENABLED:-true}
+  CACHE_KEY_PREFIX: ${CACHE_KEY_PREFIX:-tfo:itsm:cache:}
+
+  # Sessions and encryption (no defaults on purpose)
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET in .env}
+  JWT_ACCESS_EXPIRY: ${JWT_ACCESS_EXPIRY:-24h}
+  JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-30d}
+  SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+  ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env}
+  API_KEY_HASH_SECRET: ${API_KEY_HASH_SECRET:?set API_KEY_HASH_SECRET in .env}
+  MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?set MFA_ENCRYPTION_KEY in .env}
+  LLM_ENCRYPTION_KEY: ${LLM_ENCRYPTION_KEY:?set LLM_ENCRYPTION_KEY in .env}
+  ITSM_ENCRYPTION_KEY: ${ITSM_ENCRYPTION_KEY:?set ITSM_ENCRYPTION_KEY in .env}
+  TICKET_FINGERPRINT_KEY: ${TICKET_FINGERPRINT_KEY:-}
+  REGISTRATION_MODE: ${REGISTRATION_MODE:-invite}
+  SSO_ENABLED: ${SSO_ENABLED:-false}
+  SSO_LOGIN_PROVIDER_IDS: ${SSO_LOGIN_PROVIDER_IDS:-}
+
+  # S3-compatible storage for attachments. Without a bucket, attaching files is refused.
+  # TelemetryFlow's own AI provider, for organizations without a key of their own (all empty = none)
+  TELEMETRYFLOW_AI_PROVIDER: ${TELEMETRYFLOW_AI_PROVIDER:-}
+  TELEMETRYFLOW_AI_MODEL: ${TELEMETRYFLOW_AI_MODEL:-}
+  TELEMETRYFLOW_AI_API_KEY: ${TELEMETRYFLOW_AI_API_KEY:-}
+  TELEMETRYFLOW_AI_BASE_URL: ${TELEMETRYFLOW_AI_BASE_URL:-}
+  OBJECT_STORAGE_ENDPOINT: ${OBJECT_STORAGE_ENDPOINT:-}
+  OBJECT_STORAGE_REGION: ${OBJECT_STORAGE_REGION:-us-east-1}
+  OBJECT_STORAGE_BUCKET: ${OBJECT_STORAGE_BUCKET:-}
+  OBJECT_STORAGE_ACCESS_KEY_ID: ${OBJECT_STORAGE_ACCESS_KEY_ID:-}
+  OBJECT_STORAGE_SECRET_ACCESS_KEY: ${OBJECT_STORAGE_SECRET_ACCESS_KEY:-}
+  OBJECT_STORAGE_FORCE_PATH_STYLE: ${OBJECT_STORAGE_FORCE_PATH_STYLE:-}
+  ATTACHMENT_QUOTA_MB: ${ATTACHMENT_QUOTA_MB:-5120}
+  # What may be uploaded. Empty keeps the built-in values; a bad value stops the backend.
+  UPLOAD_ALLOWED_TYPES: ${UPLOAD_ALLOWED_TYPES:-}
+  UPLOAD_MAX_FILE_MB: ${UPLOAD_MAX_FILE_MB:-}
+  UPLOAD_MAX_DOCUMENT_MB: ${UPLOAD_MAX_DOCUMENT_MB:-}
+  UPLOAD_MAX_IMPORT_MB: ${UPLOAD_MAX_IMPORT_MB:-}
+  UPLOAD_MAX_FILES: ${UPLOAD_MAX_FILES:-}
+
+  # Incidents alerts may open per organization within the window; the rest share one storm incident
+  INCIDENT_AUTO_OPEN_LIMIT: ${INCIDENT_AUTO_OPEN_LIMIT:-20}
+  INCIDENT_AUTO_OPEN_WINDOW_MINUTES: ${INCIDENT_AUTO_OPEN_WINDOW_MINUTES:-10}
+
+  # Email
+  SMTP_ENABLED: ${SMTP_ENABLED:-false}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-}
+  SMTP_FROM_ADDRESS: ${SMTP_FROM:-}
+  SMTP_FROM_NAME: ${SMTP_FROM_NAME:-TelemetryFlow ITSM}
+  SMTP_ALLOWED_INTERNAL_HOSTS: ${SMTP_ALLOWED_INTERNAL_HOSTS:-}
+
+  # Logging and self-telemetry (turn on with the "monitoring" profile)
+  LOGGER_TYPE: ${LOGGER_TYPE:-winston}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  LOG_PRETTY_PRINT: ${LOG_PRETTY_PRINT:-false}
+  LOG_FILE_ENABLED: "false"
+  OTEL_ENABLED: ${OTEL_ENABLED:-false}
+  OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-telemetryflow-itsm}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://tfo-collector:4318}
+
+x-backend: &backend
+  image: ${IMAGE_REGISTRY:-}telemetryflow/telemetryflow-itsm-backend:${VERSION:-3.1.0}
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: *logging
+
+x-valkey: &valkey
+  image: valkey/valkey:${VALKEY_VERSION:-9-alpine}
+  restart: unless-stopped
+  environment:
+    TZ: ${TZ:-UTC}
+    VALKEY_PASSWORD: ${VALKEY_PASSWORD:?set VALKEY_PASSWORD in .env}
+  logging: *logging
+  healthcheck:
+    test: ["CMD-SHELL", "REDISCLI_AUTH=$$VALKEY_PASSWORD valkey-cli ping | grep -q PONG"]
+    interval: 10s
+    timeout: 5s
+    retries: 10
+    start_period: 5s
+
+#================================================================================================
+# SERVICES
+#================================================================================================
+services:
+  #----------------------------------------------------------------------------------------------
+  # POSTGRESQL - relational data (tickets, IAM, configuration)
+  #----------------------------------------------------------------------------------------------
+  postgres:
+    profiles: ["core", "seed", "sample"]
+    image: postgres:${POSTGRES_VERSION:-18-alpine}
+    restart: unless-stopped
+    ports: ["127.0.0.1:${PORT_POSTGRES:-5442}:5432"]
+    environment:
+      TZ: ${TZ:-UTC}
+      POSTGRES_DB: ${POSTGRES_DB:-telemetryflow_itsm}
+      POSTGRES_USER: ${POSTGRES_USERNAME:-telemetryflow_itsm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [telemetryflow_itsm_net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    logging: *logging
+
+  #----------------------------------------------------------------------------------------------
+  # CLICKHOUSE - audit log
+  #----------------------------------------------------------------------------------------------
+  clickhouse:
+    profiles: ["core", "seed", "sample"]
+    image: clickhouse/clickhouse-server:${CLICKHOUSE_VERSION:-26.7}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT_CLICKHOUSE_HTTP:-8143}:8123"
+      - "127.0.0.1:${PORT_CLICKHOUSE_NATIVE:-9040}:9000"
+    environment:
+      TZ: ${TZ:-UTC}
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-telemetryflow_itsm}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-telemetryflow_itsm}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - clickhouse-logs:/var/log/clickhouse-server
+      # Server tuning (local | prod) and limits on ClickHouse's own log tables
+      - ./config/clickhouse/config.d/${CLICKHOUSE_CONFIG_PROFILE:-local}.xml:/etc/clickhouse-server/config.d/tuning.xml:ro
+      - ./config/clickhouse/config.d/logging.xml:/etc/clickhouse-server/config.d/logging.xml:ro
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    networks: [telemetryflow_itsm_net]
+    healthcheck:
+      # Not localhost: during first start a temporary server listens there only.
+      test: ["CMD-SHELL", "wget --spider -q http://$$(hostname -i | cut -d' ' -f1):8123/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 10s
+    logging: *logging
+
+  #----------------------------------------------------------------------------------------------
+  # VALKEY - sessions, cache, rate limits
+  #   noeviction: it holds sessions, which must not disappear under memory pressure.
+  #----------------------------------------------------------------------------------------------
+  valkey:
+    <<: *valkey
+    profiles: ["core"]
+    command:
+      - sh
+      - -c
+      - >-
+        exec docker-entrypoint.sh valkey-server --requirepass "$$VALKEY_PASSWORD"
+        --maxmemory ${VALKEY_MAX_MEMORY:-512mb} --maxmemory-policy noeviction
+        --appendonly yes --appendfsync everysec
+    ports: ["127.0.0.1:${PORT_VALKEY:-6392}:6379"]
+    volumes:
+      - valkey-data:/data
+    networks: [telemetryflow_itsm_net]
+
+  #----------------------------------------------------------------------------------------------
+  # QUEUE-VALKEY - BullMQ job queues (noeviction)
+  #----------------------------------------------------------------------------------------------
+  queue-valkey:
+    <<: *valkey
+    profiles: ["core"]
+    command:
+      - sh
+      - -c
+      - >-
+        exec docker-entrypoint.sh valkey-server --requirepass "$$VALKEY_PASSWORD"
+        --maxmemory ${QUEUE_VALKEY_MAX_MEMORY:-512mb} --maxmemory-policy noeviction
+        --appendonly yes --appendfsync everysec
+    ports: ["127.0.0.1:${PORT_QUEUE_VALKEY:-6393}:6379"]
+    volumes:
+      - queue-valkey-data:/data
+    networks: [telemetryflow_itsm_net]
+
+  #----------------------------------------------------------------------------------------------
+  # RUSTFS - S3-compatible object storage for attachments (profile "storage")
+  #----------------------------------------------------------------------------------------------
+  rustfs:
+    profiles: ["storage"]
+    image: ${RUSTFS_IMAGE:-rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620}
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    # RustFS falls back to a built-in credential when none is set, so refuse to start instead.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        if [ "$${#RUSTFS_ACCESS_KEY}" -lt 8 ] || [ "$${#RUSTFS_SECRET_KEY}" -lt 8 ]; then
+        echo "Set OBJECT_STORAGE_ACCESS_KEY_ID and OBJECT_STORAGE_SECRET_ACCESS_KEY (8+ characters)" >&2;
+        exit 1; fi;
+        exec /etc/rustfs/entrypoint.sh rustfs
+    # Local only; the console is at :9011.
+    ports:
+      - "127.0.0.1:${PORT_RUSTFS:-9010}:9000"
+      - "127.0.0.1:${PORT_RUSTFS_CONSOLE:-9011}:9001"
+    environment:
+      TZ: ${TZ:-UTC}
+      RUSTFS_ACCESS_KEY: ${OBJECT_STORAGE_ACCESS_KEY_ID:-}
+      RUSTFS_SECRET_KEY: ${OBJECT_STORAGE_SECRET_ACCESS_KEY:-}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+    volumes:
+      - rustfs-data:/data
+    networks: [telemetryflow_itsm_net]
+    logging: *logging
+
+  # Creates the bucket once, then exits.
+  rustfs-init:
+    profiles: ["storage"]
+    image: ${AWSCLI_IMAGE:-amazon/aws-cli:2.44.8@sha256:907b541299a1205cec6fb80ac7c4aec3c7bff7159b1cf5e2241a03fe253e60a1}
+    restart: on-failure:10
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket "$$BUCKET" 2>/dev/null ||
+        aws --endpoint-url http://rustfs:9000 s3api create-bucket --bucket "$$BUCKET"
+    environment:
+      AWS_ACCESS_KEY_ID: ${OBJECT_STORAGE_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${OBJECT_STORAGE_SECRET_ACCESS_KEY:-}
+      AWS_DEFAULT_REGION: ${OBJECT_STORAGE_REGION:-us-east-1}
+      BUCKET: ${OBJECT_STORAGE_BUCKET:-tfo-itsm-attachments}
+    networks: [telemetryflow_itsm_net]
+    depends_on: [rustfs]
+    logging: *logging
+
+  #----------------------------------------------------------------------------------------------
+  # MIGRATE / SEED - one-off jobs from the backend image
+  #----------------------------------------------------------------------------------------------
+  migrate:
+    <<: *backend
+    profiles: ["core", "seed", "sample"]
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - node backend/dist/database/postgres/migration-runner.js && node backend/dist/database/clickhouse/migration-runner.js
+    environment: *backend-env
+    networks: [telemetryflow_itsm_net]
+    depends_on:
+      postgres: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+
+  # First install: docker compose run --rm seed
+  seed:
+    <<: *backend
+    profiles: ["seed"]
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - node backend/dist/database/postgres/seed-runner.js && node backend/dist/database/clickhouse/seed-runner.js
+    environment:
+      <<: *backend-env
+      # Required in production: at least 12 characters. Users must change it at first login.
+      SEED_DEFAULT_PASSWORD: ${SEED_DEFAULT_PASSWORD:-}
+    networks: [telemetryflow_itsm_net]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Optional sample data, never part of an install. Remove it again with:
+  #   docker compose run --rm seed-sample node backend/dist/database/postgres/sample/clean.js
+  seed-sample:
+    <<: *backend
+    profiles: ["sample"]
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - node backend/dist/database/postgres/migration-runner.js --sample && node backend/dist/database/postgres/seed-runner.js --sample
+    environment:
+      <<: *backend-env
+      CONFIRM_PRODUCTION: ${CONFIRM_PRODUCTION:-}
+    networks: [telemetryflow_itsm_net]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  #----------------------------------------------------------------------------------------------
+  # BACKEND - NestJS API
+  #----------------------------------------------------------------------------------------------
+  backend:
+    <<: *backend
+    profiles: ["core"]
+    restart: unless-stopped
+    # Local only: the backend trusts one proxy hop, so clients must come through nginx.
+    ports: ["127.0.0.1:${PORT_BACKEND:-3300}:3000"]
+    environment: *backend-env
+    volumes:
+      - backend-storage:/app/storage
+    stop_grace_period: 20s
+    networks: [telemetryflow_itsm_net]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      valkey: { condition: service_healthy }
+      queue-valkey: { condition: service_healthy }
+
+  #----------------------------------------------------------------------------------------------
+  # FRONTEND - Vue 3 SPA (nginx), proxies /api to the backend
+  #----------------------------------------------------------------------------------------------
+  frontend:
+    profiles: ["core"]
+    image: ${IMAGE_REGISTRY:-}telemetryflow/telemetryflow-itsm-frontend:${VERSION:-3.1.0}
+    restart: unless-stopped
+    # Runtime overrides, applied without rebuilding. Empty = built-in defaults.
+    environment:
+      TZ: ${TZ:-UTC}
+      TELEMETRYFLOW_LIMIT_DATA: ${TELEMETRYFLOW_LIMIT_DATA:-}
+      TELEMETRYFLOW_LIMIT_DATA_MAX: ${TELEMETRYFLOW_LIMIT_DATA_MAX:-}
+      TELEMETRYFLOW_THEME_MODE: ${TELEMETRYFLOW_THEME_MODE:-}
+      TELEMETRYFLOW_COLOR_THEME: ${TELEMETRYFLOW_COLOR_THEME:-}
+      TELEMETRYFLOW_COLOR_THEME_DARK: ${TELEMETRYFLOW_COLOR_THEME_DARK:-}
+      TELEMETRYFLOW_COLOR_THEME_LIGHT: ${TELEMETRYFLOW_COLOR_THEME_LIGHT:-}
+      TELEMETRYFLOW_LINK_TERMS: ${TELEMETRYFLOW_LINK_TERMS:-}
+      TELEMETRYFLOW_LINK_PRIVACY: ${TELEMETRYFLOW_LINK_PRIVACY:-}
+    ports: ["${HTTP_BIND:-127.0.0.1}:${PORT_FRONTEND:-8300}:8080"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    networks: [telemetryflow_itsm_net]
+    depends_on:
+      backend: { condition: service_healthy }
+    logging: *logging
+
+  #----------------------------------------------------------------------------------------------
+  # MONITORING - collector, host agent, tracing UI
+  #   The collector forwards to a TelemetryFlow Platform (TELEMETRYFLOW_ENDPOINT).
+  #----------------------------------------------------------------------------------------------
+  tfo-collector:
+    profiles: ["monitoring"]
+    image: telemetryflow/telemetryflow-collector:${TFO_COLLECTOR_VERSION:-1.4.0}
+    command: ["--config=/etc/tfo-collector/tfo-collector.yaml"]
+    restart: unless-stopped
+    environment:
+      TELEMETRYFLOW_ENDPOINT: ${TELEMETRYFLOW_ENDPOINT:-http://host.docker.internal:3000}
+      TELEMETRYFLOW_API_KEY_ID: ${TELEMETRYFLOW_API_KEY_ID:-}
+      TELEMETRYFLOW_API_KEY_SECRET: ${TELEMETRYFLOW_API_KEY_SECRET:-}
+      TELEMETRYFLOW_COLLECTOR_ID: ${CONTAINER_OTEL:-telemetryflow_itsm_tfo_collector}
+      TELEMETRYFLOW_ENVIRONMENT: ${TELEMETRYFLOW_ENVIRONMENT:-development}
+    volumes:
+      - ./config/tfo-collector/tfo-collector.yaml:/etc/tfo-collector/tfo-collector.yaml:ro
+    ports:
+      - "127.0.0.1:${PORT_OTEL_GRPC:-4327}:4317"
+      - "127.0.0.1:${PORT_OTEL_HTTP:-4328}:4318"
+      - "127.0.0.1:${PORT_OTEL_METRICS:-8899}:8889"
+      - "127.0.0.1:${PORT_OTEL_HEALTH:-13143}:13133"
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    networks: [telemetryflow_itsm_net]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging: *logging
+
+  tfo-agent:
+    profiles: ["monitoring"]
+    image: telemetryflow/telemetryflow-agent:${TFO_AGENT_VERSION:-1.3.8}
+    hostname: ${TFO_AGENT_HOSTNAME:-tfo-agent}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-UTC}
+      TELEMETRYFLOW_API_KEY_ID: ${TELEMETRYFLOW_API_KEY_ID:-}
+      TELEMETRYFLOW_API_KEY_SECRET: ${TELEMETRYFLOW_API_KEY_SECRET:-}
+      TELEMETRYFLOW_ENVIRONMENT: ${TELEMETRYFLOW_ENVIRONMENT:-development}
+    volumes:
+      - ./config/tfo-agent/tfo-agent.yaml:/etc/tfo-agent/tfo-agent.yaml:ro
+      - tfo-agent-data:/data
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      tfo-collector: { condition: service_healthy }
+    networks: [telemetryflow_itsm_net]
+    healthcheck:
+      test: ["CMD-SHELL", "read c < /proc/1/comm; [ \"$$c\" = tfo-agent ]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging: *logging
+
+  jaeger:
+    profiles: ["monitoring"]
+    image: jaegertracing/jaeger:${JAEGER_VERSION:-2.20.0}
+    restart: unless-stopped
+    ports: ["127.0.0.1:${PORT_JAEGER_UI:-16696}:16686"]
+    networks: [telemetryflow_itsm_net]
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:16686"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    logging: *logging
