@@ -37,6 +37,9 @@ backend:
     SWAGGER_ENABLED: "true"
 
 frontend:
+  # The demo rebuilds the same tag.
+  image:
+    pullPolicy: Always
   replicas: 1
   ingress:
     enabled: true
