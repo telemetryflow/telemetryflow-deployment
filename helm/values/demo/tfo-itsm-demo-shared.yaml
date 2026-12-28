@@ -63,3 +63,11 @@ secrets:
     SEED_DEFAULT_PASSWORD: "<CHANGE_ME>"
     OBJECT_STORAGE_ACCESS_KEY_ID: "<CHANGE_ME>"
     OBJECT_STORAGE_SECRET_ACCESS_KEY: "<CHANGE_ME>"
+
+# Demo seeds itself on every install and upgrade, with sample data (what `pnpm db:fresh`
+# gives locally, without dropping anything). Existing users keep their passwords.
+seed:
+  runOnUpgrade: true
+  sample:
+    enabled: true
+    confirmProduction: true
