@@ -96,8 +96,10 @@ sudo POSTGRES_HOST=10.0.1.20 CLICKHOUSE_HOST=10.0.1.30 node/install-node.sh
 
 | Path | Use |
 | ------ | ----- |
-| `docker-compose/` (this) | Multi-VM, direct install, one folder per VM |
-| `../docker-compose.yml` | Single-host all-in-one (profiles: core/monitoring/tools) |
+| `node/`, `clickhouse/`, `postgres/` | Multi-VM, direct install, one folder per VM |
+| [`tfo-platform/`](tfo-platform/README.md) | TFO-Platform single-host all-in-one (profiles: core/monitoring/tools/all) |
+| [`tfo-uptime/`](tfo-uptime/README.md) | TFO-Uptime single-host stack from published images |
+| [`tfo-itsm/`](tfo-itsm/README.md) | TFO-ITSM single-host stack from published images |
 | `../ansible/` | Same 3-VM topology, orchestrated over SSH |
 | `../helm/` | Kubernetes (RKE2/EKS) |
 

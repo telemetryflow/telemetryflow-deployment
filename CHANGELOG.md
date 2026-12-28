@@ -36,8 +36,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- TFO-ITSM: `helm/tfo-itsm` 3.1.0 (own or shared datastores, RustFS, migrations, seed, per-environment overlays), `itsm/` scripts, the `deploy-itsm` workflow and `docker-compose/tfo-itsm/`.
+- `docker-compose/tfo-uptime/`: self-contained TFO-Uptime 2.6.0 Docker Compose deployment with per-environment `.env` templates.
+
+### Changed
+
+- The TFO-Platform compose stack moved to `docker-compose/tfo-platform/` with per-environment `.env.tfo-platform[.<env>].example` files. Host ports: backend OTLP/gRPC 4319, Portainer 9100, agent 9191.
+
 ### Fixed
 
+- Platform compose: database migrate/seed job, ClickHouse port, NATS and Portainer flags, collector and agent configuration, dashboard API proxy, profile membership.
+- Platform chart and compose: seeds run once per database instead of on every backend start (`runSeeds.force` to override).
+- TFO-Uptime: `NAMESPACE=` now moves every object and the frontend proxy target.
 - **Platform seeds no longer re-run on a pod restart.** The `helm/telemetryflow`
   `run-seeds` init container and the `docker-compose/tfo-platform` `db-init`
   service record success in PostgreSQL (`tfo_deploy_seed_state`) and skip
