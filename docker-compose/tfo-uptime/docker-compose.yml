@@ -1,0 +1,353 @@
+# ==============================================================================
+# TelemetryFlow Uptime (TFO-Uptime) - self-contained Docker Compose deployment
+# Uses published images; the telemetryflow-uptime source repository is not needed.
+#
+#   cp .env.tfo-uptime.example .env      # then fill in every required secret
+#   docker compose up -d
+#
+# Init order: datastores healthy -> volume-init -> migrate -> seed -> backend -> frontend
+# Only the frontend and the backend publish ports. See README.md.
+# ==============================================================================
+
+name: tfo-uptime
+
+# Environment shared by the migrate, seed and backend containers.
+x-backend-env: &backend-env
+  NODE_ENV: production
+  PORT: "3000"
+  TZ: ${TZ:-UTC}
+  TRUST_PROXY: ${TRUST_PROXY:-}
+
+  # Application identity, CORS and API docs
+  APP_NAME: ${APP_NAME:-TelemetryFlow Uptime}
+  APP_URL: ${APP_URL:-http://localhost:8080}
+  # "*" is rejected at boot when NODE_ENV=production.
+  CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+  SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+  REGISTRATION_MODE: ${REGISTRATION_MODE:-invite}
+  DEFAULT_REGION_ID: ${DEFAULT_REGION_ID:-00000000-0000-0000-0000-000000000001}
+  DEFAULT_ORGANIZATION_ID: ${DEFAULT_ORGANIZATION_ID:-}
+
+  # PostgreSQL
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: ${POSTGRES_DB:-telemetryflow_uptime_db}
+  POSTGRES_USERNAME: ${POSTGRES_USERNAME:-postgres}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+
+  # ClickHouse
+  CLICKHOUSE_HOST: clickhouse
+  CLICKHOUSE_PORT: "8123"
+  CLICKHOUSE_DB: ${CLICKHOUSE_DB:-telemetryflow_uptime_db}
+  CLICKHOUSE_USER: ${CLICKHOUSE_USER:-tfo_admin}
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD is required}
+  # The application log sink needs a "logs" table that TFO-Uptime does not create.
+  CLICKHOUSE_LOGS_ENABLED: "false"
+  CH_ASYNC_INSERT: ${CH_ASYNC_INSERT:-1}
+  CH_WAIT_FOR_ASYNC_INSERT: ${CH_WAIT_FOR_ASYNC_INSERT:-1}
+  CH_ASYNC_BUSY_TIMEOUT_MS: ${CH_ASYNC_BUSY_TIMEOUT_MS:-200}
+  CH_ASYNC_MAX_DATA_SIZE: ${CH_ASYNC_MAX_DATA_SIZE:-1000000}
+
+  # Redis / Valkey / BullMQ (internal network only, no password)
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_DB: "0"
+  REDIS_SESSION_DB: "0"
+  REDIS_CACHE_DB: "0"
+  REDIS_QUEUE_DB: "1"
+  REDIS_COMMAND_TIMEOUT: ${REDIS_COMMAND_TIMEOUT:-5000}
+  REDIS_CONNECT_TIMEOUT: ${REDIS_CONNECT_TIMEOUT:-10000}
+  VALKEY_HOST: valkey
+  VALKEY_PORT: "6379"
+  VALKEY_DB: "0"
+  CACHE_L1_ENABLED: ${CACHE_L1_ENABLED:-true}
+  CACHE_L2_ENABLED: ${CACHE_L2_ENABLED:-true}
+  CACHE_L2_PROVIDER: valkey
+  CACHE_KEY_PREFIX: ${CACHE_KEY_PREFIX:-tf:cache:}
+  SECRETS_PROVIDER: env
+  BULLMQ_VALKEY_HOST: queue-valkey
+  BULLMQ_VALKEY_PORT: "6379"
+  BULLMQ_VALKEY_DB: "1"
+  BULLMQ_CONCURRENCY: ${BULLMQ_CONCURRENCY:-5}
+  QUEUE_ENABLED: ${QUEUE_ENABLED:-true}
+  QUEUE_ALERTS_CONCURRENCY: ${QUEUE_ALERTS_CONCURRENCY:-2}
+  QUEUE_NOTIFICATIONS_CONCURRENCY: ${QUEUE_NOTIFICATIONS_CONCURRENCY:-1}
+  QUEUE_EVENTS_CONCURRENCY: ${QUEUE_EVENTS_CONCURRENCY:-3}
+  QUEUE_DLQ_ENABLED: ${QUEUE_DLQ_ENABLED:-true}
+
+  # JWT, session and encryption keys
+  JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+  JWT_ACCESS_EXPIRY: ${JWT_ACCESS_EXPIRY:-24h}
+  JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+  JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-30d}
+  SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET is required}
+  ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY is required}
+  MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?MFA_ENCRYPTION_KEY is required}
+  NOTIFICATION_ENCRYPTION_KEY: ${NOTIFICATION_ENCRYPTION_KEY:?NOTIFICATION_ENCRYPTION_KEY is required}
+  LLM_ENCRYPTION_KEY: ${LLM_ENCRYPTION_KEY:?LLM_ENCRYPTION_KEY is required}
+  LLM_DEFAULT_RATE_LIMIT: ${LLM_DEFAULT_RATE_LIMIT:-}
+
+  # Uptime checker and alerting
+  UPTIME_CHECKER_INTERVAL_MS: ${UPTIME_CHECKER_INTERVAL_MS:-30000}
+  ALERT_SCHEDULER_ENABLED: ${ALERT_SCHEDULER_ENABLED:-true}
+  ALERT_SNAPSHOT_STORAGE_PATH: storage/alert-snapshots
+  ALERT_SNAPSHOT_BASE_URL: ${ALERT_SNAPSHOT_BASE_URL:-}
+  ALERT_SNAPSHOT_RETENTION_DAYS: ${ALERT_SNAPSHOT_RETENTION_DAYS:-30}
+
+  # Email notifications (optional)
+  SMTP_ENABLED: ${SMTP_ENABLED:-false}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SECURE: ${SMTP_SECURE:-false}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM_ADDRESS: ${SMTP_FROM_ADDRESS:-}
+  SMTP_FROM_NAME: ${SMTP_FROM_NAME:-TelemetryFlow Uptime}
+  SMTP_REPLY_TO: ${SMTP_REPLY_TO:-}
+  SMTP_TLS_REJECT_UNAUTHORIZED: ${SMTP_TLS_REJECT_UNAUTHORIZED:-true}
+  SMTP_ALLOWED_INTERNAL_HOSTS: ${SMTP_ALLOWED_INTERNAL_HOSTS:-}
+
+  # Optional integrations (empty = disabled)
+  OAUTH_GOOGLE_CLIENT_ID: ${OAUTH_GOOGLE_CLIENT_ID:-}
+  OAUTH_GOOGLE_CLIENT_SECRET: ${OAUTH_GOOGLE_CLIENT_SECRET:-}
+  OAUTH_GITHUB_CLIENT_ID: ${OAUTH_GITHUB_CLIENT_ID:-}
+  OAUTH_GITHUB_CLIENT_SECRET: ${OAUTH_GITHUB_CLIENT_SECRET:-}
+  RECAPTCHA_SECRET_KEY: ${RECAPTCHA_SECRET_KEY:-}
+  RECAPTCHA_MIN_SCORE: ${RECAPTCHA_MIN_SCORE:-0.5}
+
+  # Seeding
+  SEED_DEFAULT_PASSWORD: ${SEED_DEFAULT_PASSWORD:?SEED_DEFAULT_PASSWORD is required (12+ characters)}
+  SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+  SEED_ONLY_MODULES: ${SEED_ONLY_MODULES:-}
+
+  # Logging (stdout)
+  LOGGER_TYPE: ${LOGGER_TYPE:-winston}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  LOG_PRETTY_PRINT: ${LOG_PRETTY_PRINT:-false}
+  LOG_FILE_ENABLED: "false"
+  OTEL_ENABLED: "false"
+  OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-telemetryflow-uptime}
+
+x-backend-image: &backend-image ${TFO_UPTIME_BACKEND_IMAGE:-telemetryflow/telemetryflow-uptime}:${TFO_UPTIME_VERSION:-2.6.0}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:${POSTGRES_VERSION:-18-alpine}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-UTC}
+      POSTGRES_USER: ${POSTGRES_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-telemetryflow_uptime_db}
+    volumes:
+      # PostgreSQL 18+ images keep data under /var/lib/postgresql/<major>/docker.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # -h 127.0.0.1: the temporary server used during first init is socket-only.
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    logging: *logging
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:${CLICKHOUSE_VERSION:-26.7}
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-UTC}
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-telemetryflow_uptime_db}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-tfo_admin}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD is required}
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - clickhouse-logs:/var/log/clickhouse-server
+      - ./config/clickhouse/config.d/${CLICKHOUSE_CONFIG_PROFILE:-local}.xml:/etc/clickhouse-server/config.d/tuning.xml:ro
+      - ./config/clickhouse/config.d/logging.xml:/etc/clickhouse-server/config.d/logging.xml:ro
+    healthcheck:
+      # Restarting with data on a small or busy host can take a few minutes.
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8123/ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+    logging: *logging
+
+  # Session store
+  redis:
+    image: redis:${REDIS_VERSION:-8-alpine}
+    restart: unless-stopped
+    command: >
+      redis-server --maxmemory ${REDIS_MAX_MEMORY:-512mb} --maxmemory-policy allkeys-lru
+      --appendonly yes --appendfsync everysec
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+  # L2 cache
+  valkey:
+    image: valkey/valkey:${VALKEY_VERSION:-9-alpine}
+    restart: unless-stopped
+    command: >
+      valkey-server --maxmemory ${VALKEY_MAX_MEMORY:-512mb} --maxmemory-policy allkeys-lru
+      --appendonly yes --appendfsync everysec
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+  # BullMQ job store: noeviction, so queued checks and alerts are never dropped
+  queue-valkey:
+    image: valkey/valkey:${VALKEY_VERSION:-9-alpine}
+    restart: unless-stopped
+    command: >
+      valkey-server --maxmemory ${QUEUE_VALKEY_MAX_MEMORY:-512mb} --maxmemory-policy noeviction
+      --appendonly yes --appendfsync everysec
+    volumes:
+      - queue-valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+  # One-shot: the backend runs as uid 1001, a new named volume is owned by root.
+  volume-init:
+    image: *backend-image
+    user: "0:0"
+    entrypoint: ["sh", "-c"]
+    command: ["chown -R 1001:1001 /app/storage"]
+    network_mode: none
+    volumes:
+      - backend-storage:/app/storage
+    healthcheck:
+      disable: true
+    logging: *logging
+
+  # One-shot: PostgreSQL and ClickHouse schema migrations
+  migrate:
+    image: *backend-image
+    restart: on-failure:3
+    environment: *backend-env
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        node backend/dist/database/postgres/migration-runner.js
+        node backend/dist/database/clickhouse/migration-runner.js
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    logging: *logging
+
+  # One-shot: seed data (IAM, roles, default users; demo data if SEED_DEMO_DATA=true)
+  seed:
+    image: *backend-image
+    restart: "no"
+    environment:
+      <<: *backend-env
+      RUN_SEEDS: ${RUN_SEEDS:-true}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        if [ "$$RUN_SEEDS" != "true" ]; then echo "RUN_SEEDS=$$RUN_SEEDS - skipping seeds"; exit 0; fi
+        node backend/dist/database/postgres/seed-runner.js
+        node backend/dist/database/clickhouse/seed-runner.js
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    logging: *logging
+
+  backend:
+    image: *backend-image
+    restart: unless-stopped
+    environment: *backend-env
+    ports:
+      - "${BACKEND_BIND_ADDRESS:-127.0.0.1}:${PORT_BACKEND:-3000}:3000"
+    volumes:
+      - backend-storage:/app/storage
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+      seed:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      queue-valkey:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+    logging: *logging
+
+  frontend:
+    image: ${TFO_UPTIME_FRONTEND_IMAGE:-telemetryflow/telemetryflow-uptime-viz}:${TFO_UPTIME_VERSION:-2.6.0}
+    restart: unless-stopped
+    # Written into runtime-config.js and therefore visible to browsers: no secrets.
+    environment:
+      TELEMETRYFLOW_USE_MOCK: "false"
+      TELEMETRYFLOW_DOMAIN: ${TELEMETRYFLOW_DOMAIN:-localhost}
+      TELEMETRYFLOW_BRAND_NAME: ${TELEMETRYFLOW_BRAND_NAME:-TelemetryFlow Uptime}
+      TELEMETRYFLOW_THEME_MODE: ${TELEMETRYFLOW_THEME_MODE:-}
+      TELEMETRYFLOW_COLOR_THEME: ${TELEMETRYFLOW_COLOR_THEME:-}
+      TELEMETRYFLOW_COLOR_THEME_DARK: ${TELEMETRYFLOW_COLOR_THEME_DARK:-}
+      TELEMETRYFLOW_COLOR_THEME_LIGHT: ${TELEMETRYFLOW_COLOR_THEME_LIGHT:-}
+      TELEMETRYFLOW_STAT_CARD_THEME: ${TELEMETRYFLOW_STAT_CARD_THEME:-}
+      TELEMETRYFLOW_STAT_CARD_GRAPH: ${TELEMETRYFLOW_STAT_CARD_GRAPH:-}
+    ports:
+      - "${FRONTEND_BIND_ADDRESS:-0.0.0.0}:${PORT_FRONTEND:-8080}:80"
+    volumes:
+      - ./config/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:80/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *logging
+
+volumes:
+  postgres-data:
+  clickhouse-data:
+  clickhouse-logs:
+  redis-data:
+  valkey-data:
+  queue-valkey-data:
+  backend-storage:

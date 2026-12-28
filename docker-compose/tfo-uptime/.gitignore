@@ -1,0 +1,3 @@
+# The repository .gitignore hides ".env.*"; keep the placeholder templates tracked.
+!.env.tfo-uptime.example
+!.env.tfo-uptime.*.example
