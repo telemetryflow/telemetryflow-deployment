@@ -59,12 +59,12 @@ flowchart TD
     BE -->|NATS protocol| NT["NATS<br/>:4222"]
 
     COL["TFO Collector<br/>:4317/4318"] -->|OTLP HTTP /v1/otlp| BE
-    AG["TFO Agent<br/>:2025"] -->|OTLP gRPC| COL
+    AG["TFO Agent<br/>:9191"] -->|OTLP gRPC| COL
 
     BE_MON["Backend (OTEL)"] -->|OTLP| COL
     FE_MON["Frontend (OTEL)"] -->|OTLP HTTP traces| COL
 
-    PT["Portainer<br/>:9000"] -->|Docker Socket| DOCKER["Docker Engine"]
+    PT["Portainer<br/>:9100"] -->|Docker Socket| DOCKER["Docker Engine"]
 
     style BE fill:#e8f5e9
     style COL fill:#fff3e0
@@ -73,19 +73,21 @@ flowchart TD
 ## Quick Start
 
 ```bash
-# 1. Create environment file
-cp .env.example .env
+# 0. Everything below runs from the stack directory
+cd docker-compose/tfo-platform
 
-# 2. Generate secrets
-sed -i '' 's/^JWT_SECRET=$/JWT_SECRET='$(openssl rand -hex 32)'/' .env
-sed -i '' 's/^SESSION_SECRET=$/SESSION_SECRET='$(openssl rand -hex 32)'/' .env
+# 1. Create environment file (or .env.tfo-platform.<env>.example)
+cp .env.tfo-platform.example .env
+
+# 2. Fill every empty *_PASSWORD (openssl rand -hex 24) and
+#    *_SECRET / *_KEY (openssl rand -hex 32) in .env; set SEED_DEFAULT_PASSWORD
 
 # 3. Start core services
 docker compose --profile core up -d
 
 # 4. Verify
 docker compose ps
-curl http://localhost:3000/health/live
+curl http://localhost:3000/health
 curl http://localhost:8080
 ```
 
@@ -229,7 +231,7 @@ docker compose --profile core up -d
 docker volume ls
 
 # Inspect a volume
-docker volume inspect telemetryflow-deployment_postgres_data
+docker volume inspect tfo-platform_postgres_data
 
 # Clean up volumes (WARNING: deletes all data)
 docker compose --profile core down -v

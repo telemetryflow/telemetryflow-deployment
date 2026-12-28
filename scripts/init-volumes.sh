@@ -3,7 +3,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-VOLUMES_BASE_PATH="${VOLUMES_BASE_PATH:-${ROOT_DIR}/volumes}"
+COMPOSE_DIR="${ROOT_DIR}/docker-compose/tfo-platform"
+VOLUMES_BASE_PATH="${VOLUMES_BASE_PATH:-${COMPOSE_DIR}/volumes}"
 
 DIRECTORIES=(
   "postgres/data"
@@ -11,8 +12,9 @@ DIRECTORIES=(
   "clickhouse/logs"
   "redis/data"
   "nats/data"
+  "queue-valkey/data"
   "backend/logs"
-  "collector/config"
+  "db-init"
   "portainer/data"
 )
 
@@ -70,6 +72,6 @@ echo "Directories created under: ${VOLUMES_BASE_PATH}"
 echo ""
 echo "Next steps:"
 echo "  1. Review and adjust permissions if needed (sudo may be required)"
-echo "  2. Copy .env.example to .env: cp .env.example .env"
+echo "  2. Create the env file: make env-setup"
 echo "  3. Generate secrets: bash scripts/generate-secrets.sh"
-echo "  4. Start services: docker compose --profile core up -d"
+echo "  4. Start services: make docker-up-core"

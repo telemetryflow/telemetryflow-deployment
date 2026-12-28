@@ -24,17 +24,14 @@
 #   docker compose --profile all-in --profile monitoring --profile tools up -d
 #
 # QUICK START:
-#   1. Copy .env.example to .env:
-#      cp .env.example .env
-#   2. Generate secrets:
-#      sed -i '' 's/^JWT_SECRET=$/JWT_SECRET='$(openssl rand -hex 32)'/' .env
-#      sed -i '' 's/^SESSION_SECRET=$/SESSION_SECRET='$(openssl rand -hex 32)'/' .env
-#   3. Start the platform:
-#      docker compose --profile core up -d
+#   Run from this directory (docker-compose/tfo-platform). See README.md.
+#   1. cp .env.tfo-platform.example .env      (or .env.tfo-platform.<env>.example)
+#   2. Fill in every empty password/secret in .env
+#   3. docker compose --profile core up -d
 #   4. Access:
 #      Frontend  -> http://localhost:${FRONTEND_PORT:-8080}
 #      Backend   -> http://localhost:${BACKEND_PORT:-3000}
-#      Portainer -> http://localhost:${PORTAINER_PORT:-9000} (tools profile)
+#      Portainer -> http://localhost:${PORTAINER_PORT:-9100} (tools profile)
 #
 # =============================================================================
 
@@ -67,7 +64,7 @@ services:
 
   postgres:
     image: postgres:${POSTGRES_VERSION:-16-alpine}
-    profiles: ["core", "all"]
+    profiles: ["core", "all", "all-in"]
     container_name: ${POSTGRES_CONTAINER_NAME:-telemetryflow-postgres}
     restart: unless-stopped
     environment:
@@ -87,11 +84,11 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 30s
+      start_period: 120s
 
   clickhouse:
-    image: clickhouse/clickhouse-server:${CLICKHOUSE_VERSION:-latest}
-    profiles: ["core", "all"]
+    image: clickhouse/clickhouse-server:${CLICKHOUSE_VERSION:-26.7}
+    profiles: ["core", "all", "all-in"]
     container_name: ${CLICKHOUSE_CONTAINER_NAME:-telemetryflow-clickhouse}
     restart: unless-stopped
     environment:
@@ -113,7 +110,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 30s
+      start_period: 120s
     ulimits:
       nofile:
         soft: 262144
@@ -124,7 +121,7 @@ services:
   # the session store + optional cache fallback, mirroring the monolith compose.
   valkey:
     image: valkey/valkey:${VALKEY_VERSION:-9-alpine}
-    profiles: ["core", "all"]
+    profiles: ["core", "all", "all-in"]
     container_name: ${VALKEY_CONTAINER_NAME:-telemetryflow-valkey}
     restart: unless-stopped
     command: >
@@ -152,7 +149,7 @@ services:
   # are NEVER evicted under memory pressure). Mirrors the monolith/helm service.
   queue-valkey:
     image: valkey/valkey:${VALKEY_VERSION:-9-alpine}
-    profiles: ["core", "all"]
+    profiles: ["core", "all", "all-in"]
     container_name: ${QUEUE_VALKEY_CONTAINER_NAME:-telemetryflow-queue-valkey}
     restart: unless-stopped
     command: >
@@ -180,7 +177,7 @@ services:
   # Valkey (above) is the default cache; BullMQ uses queue-valkey.
   redis:
     image: redis:${REDIS_VERSION:-8-alpine}
-    profiles: ["core", "all"]
+    profiles: ["core", "all", "all-in"]
     container_name: ${REDIS_CONTAINER_NAME:-telemetryflow-redis}
     restart: unless-stopped
     command: >
@@ -205,15 +202,10 @@ services:
 
   nats:
     image: nats:${NATS_VERSION:-2-alpine}
-    profiles: ["core", "all"]
+    profiles: ["core", "all", "all-in"]
     container_name: ${NATS_CONTAINER_NAME:-telemetryflow-nats}
     restart: unless-stopped
-    command: >
-      -js
-      --store_dir /data
-      --cluster_name ${NATS_CLUSTER_NAME:-telemetryflow-cluster}
-      --max_mem_store ${NATS_MAX_MEM_STORE:-256MB}
-      --max_file_store ${NATS_MAX_FILE_STORE:-1GB}
+    command: ["--js", "--sd", "/data", "-m", "8222"]
     ports:
       - "${NATS_CLIENT_PORT:-4222}:4222"
       - "${NATS_MANAGEMENT_PORT:-8222}:8222"
@@ -233,23 +225,87 @@ services:
   # APPLICATION SERVICES (profiles: core, all-in)
   # ===========================================================================
 
-  backend:
+  # One-shot schema migration + seed, the compose equivalent of the helm
+  # run-migrations / run-seeds initContainers. Migrations run on every `up`;
+  # seeds run until they have succeeded once (they are not re-runnable:
+  # duplicate-key errors), tracked by a marker under VOLUMES_BASE_PATH.
+  # Runs as root only to hand the log directory to the backend's uid 1001.
+  db-init:
     image: ${BACKEND_IMAGE:-telemetryflow/telemetryflow-platform}:${BACKEND_VERSION:-latest}
-    profiles: ["core"]
-    container_name: ${BACKEND_CONTAINER_NAME:-telemetryflow-backend}
-    restart: unless-stopped
+    profiles: ["core", "all", "all-in"]
+    container_name: ${DB_INIT_CONTAINER_NAME:-telemetryflow-db-init}
+    restart: "no"
+    user: "0:0"
+    # The image healthcheck targets the HTTP server, which this job never starts.
+    healthcheck:
+      disable: true
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        mkdir -p /app/logs && chown -R 1001:1001 /app/logs
+        if [ "$${DB_MIGRATE_ENABLED:-true}" = "true" ]; then
+          node backend/dist/database/postgres/migration-runner.js
+          node backend/dist/database/clickhouse/migration-runner.js
+        fi
+        seed="$${DB_SEED_ENABLED:-true}"
+        if [ "$$seed" = "force" ] || { [ "$$seed" = "true" ] && [ ! -f /app/state/seeded ]; }; then
+          node backend/dist/database/postgres/seed-runner.js
+          node backend/dist/database/clickhouse/seed-runner.js
+          touch /app/state/seeded
+        else
+          echo "Seeds skipped (DB_SEED_ENABLED=$$seed, or already seeded)."
+        fi
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       NODE_ENV: ${NODE_ENV:-development}
-      PORT: 3000
+      DB_MIGRATE_ENABLED: ${DB_MIGRATE_ENABLED:-true}
+      DB_SEED_ENABLED: ${DB_SEED_ENABLED:-true}
       POSTGRES_HOST: ${POSTGRES_IP:-172.151.151.20}
       POSTGRES_PORT: 5432
       POSTGRES_DB: ${POSTGRES_DB:-telemetryflow}
       POSTGRES_USER: ${POSTGRES_USER:-telemetryflow}
+      POSTGRES_USERNAME: ${POSTGRES_USER:-telemetryflow}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
       CLICKHOUSE_HOST: ${CLICKHOUSE_IP:-172.151.151.40}
-      CLICKHOUSE_PORT: 9000
+      CLICKHOUSE_PORT: 8123
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-telemetryflow}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+    volumes:
+      - ${VOLUMES_BASE_PATH:-./volumes}/backend/logs:/app/logs
+      - ${VOLUMES_BASE_PATH:-./volumes}/db-init:/app/state
+    networks:
+      - telemetryflow_platform_net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+
+  backend:
+    image: ${BACKEND_IMAGE:-telemetryflow/telemetryflow-platform}:${BACKEND_VERSION:-latest}
+    profiles: ["core", "all"]
+    container_name: ${BACKEND_CONTAINER_NAME:-telemetryflow-backend}
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 3000
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      POSTGRES_HOST: ${POSTGRES_IP:-172.151.151.20}
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-telemetryflow}
+      POSTGRES_USER: ${POSTGRES_USER:-telemetryflow}
+      POSTGRES_USERNAME: ${POSTGRES_USER:-telemetryflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      CLICKHOUSE_HOST: ${CLICKHOUSE_IP:-172.151.151.40}
+      CLICKHOUSE_PORT: 8123
       CLICKHOUSE_DB: ${CLICKHOUSE_DB:-telemetryflow}
       CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
@@ -274,6 +330,7 @@ services:
       BULLMQ_REDIS_HOST: ${QUEUE_VALKEY_IP:-172.151.151.52}
       BULLMQ_REDIS_PORT: 6379
       BULLMQ_REDIS_DB: ${BULLMQ_REDIS_DB:-1}
+      BULLMQ_VALKEY_PASSWORD: ${VALKEY_PASSWORD:-}
       NATS_URL: nats://${NATS_IP:-172.151.151.55}:4222
       JWT_SECRET: ${JWT_SECRET:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
@@ -305,24 +362,31 @@ services:
       FLARE_SCAN_SCHEDULER_ENABLED: ${FLARE_SCAN_SCHEDULER_ENABLED:-true}
       # Native OTLP/gRPC ingestion receiver (backend). TLS required unless insecure.
       OTLP_GRPC_ENABLED: ${OTLP_GRPC_ENABLED:-true}
-      OTLP_GRPC_PORT: ${OTLP_GRPC_PORT:-4317}
+      OTLP_GRPC_PORT: 4317
       OTLP_GRPC_HOST: ${OTLP_GRPC_HOST:-0.0.0.0}
       OTLP_GRPC_TLS_CERT: ${OTLP_GRPC_TLS_CERT:-}
       OTLP_GRPC_TLS_KEY: ${OTLP_GRPC_TLS_KEY:-}
       OTLP_GRPC_INSECURE: ${OTLP_GRPC_INSECURE:-false}
     ports:
       - "${BACKEND_PORT:-3000}:3000"
-      # Native OTLP/gRPC+TLS ingestion receiver
-      - "${OTLP_GRPC_PORT:-4317}:4317"
+      # Native OTLP/gRPC+TLS ingestion receiver (host :4317 belongs to the collector)
+      - "${BACKEND_OTLP_GRPC_PORT:-4319}:4317"
     volumes:
       - ${VOLUMES_BASE_PATH:-./volumes}/backend/logs:/app/logs
       # TLS cert/key for the native OTLP/gRPC receiver — mount read-only and set
       # OTLP_GRPC_TLS_CERT/KEY to the in-container paths (fails closed when
       # OTLP_GRPC_INSECURE=false and no cert is present). Uncomment to enable.
-      # - ${TFO_OTLP_GRPC_CERTS_PATH:-./certs/otlp-grpc}:/etc/tfo/tls:ro
+      - ${TFO_OTLP_GRPC_CERTS_PATH:-./certs/otlp-grpc}:/etc/tfo/tls:ro
     networks:
       telemetryflow_platform_net:
         ipv4_address: ${BACKEND_IP:-172.151.151.10}
+        aliases: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3000/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 300s
     depends_on:
       postgres:
         condition: service_healthy
@@ -336,6 +400,8 @@ services:
         condition: service_healthy
       nats:
         condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
 
   backend-with-monitoring:
     image: ${BACKEND_IMAGE:-telemetryflow/telemetryflow-platform}:${BACKEND_VERSION:-latest}
@@ -343,7 +409,8 @@ services:
     container_name: ${BACKEND_CONTAINER_NAME:-telemetryflow-backend}-monitored
     restart: unless-stopped
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       NODE_ENV: ${NODE_ENV:-development}
       PORT: 3000
@@ -351,13 +418,15 @@ services:
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-telemetryflow-backend}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://${TFO_COLLECTOR_IP:-172.151.151.30}:4317
       OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-grpc}
+      OTEL_COLLECTOR_HEALTH_URL: http://${TFO_COLLECTOR_IP:-172.151.151.30}:13133
       POSTGRES_HOST: ${POSTGRES_IP:-172.151.151.20}
       POSTGRES_PORT: 5432
       POSTGRES_DB: ${POSTGRES_DB:-telemetryflow}
       POSTGRES_USER: ${POSTGRES_USER:-telemetryflow}
+      POSTGRES_USERNAME: ${POSTGRES_USER:-telemetryflow}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
       CLICKHOUSE_HOST: ${CLICKHOUSE_IP:-172.151.151.40}
-      CLICKHOUSE_PORT: 9000
+      CLICKHOUSE_PORT: 8123
       CLICKHOUSE_DB: ${CLICKHOUSE_DB:-telemetryflow}
       CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
@@ -382,6 +451,7 @@ services:
       BULLMQ_REDIS_HOST: ${QUEUE_VALKEY_IP:-172.151.151.52}
       BULLMQ_REDIS_PORT: 6379
       BULLMQ_REDIS_DB: ${BULLMQ_REDIS_DB:-1}
+      BULLMQ_VALKEY_PASSWORD: ${VALKEY_PASSWORD:-}
       NATS_URL: nats://${NATS_IP:-172.151.151.55}:4222
       JWT_SECRET: ${JWT_SECRET:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
@@ -413,24 +483,31 @@ services:
       FLARE_SCAN_SCHEDULER_ENABLED: ${FLARE_SCAN_SCHEDULER_ENABLED:-true}
       # Native OTLP/gRPC ingestion receiver (backend). TLS required unless insecure.
       OTLP_GRPC_ENABLED: ${OTLP_GRPC_ENABLED:-true}
-      OTLP_GRPC_PORT: ${OTLP_GRPC_PORT:-4317}
+      OTLP_GRPC_PORT: 4317
       OTLP_GRPC_HOST: ${OTLP_GRPC_HOST:-0.0.0.0}
       OTLP_GRPC_TLS_CERT: ${OTLP_GRPC_TLS_CERT:-}
       OTLP_GRPC_TLS_KEY: ${OTLP_GRPC_TLS_KEY:-}
       OTLP_GRPC_INSECURE: ${OTLP_GRPC_INSECURE:-false}
     ports:
       - "${BACKEND_PORT:-3000}:3000"
-      # Native OTLP/gRPC+TLS ingestion receiver
-      - "${OTLP_GRPC_PORT:-4317}:4317"
+      # Native OTLP/gRPC+TLS ingestion receiver (host :4317 belongs to the collector)
+      - "${BACKEND_OTLP_GRPC_PORT:-4319}:4317"
     volumes:
       - ${VOLUMES_BASE_PATH:-./volumes}/backend/logs:/app/logs
       # TLS cert/key for the native OTLP/gRPC receiver — mount read-only and set
       # OTLP_GRPC_TLS_CERT/KEY to the in-container paths (fails closed when
       # OTLP_GRPC_INSECURE=false and no cert is present). Uncomment to enable.
-      # - ${TFO_OTLP_GRPC_CERTS_PATH:-./certs/otlp-grpc}:/etc/tfo/tls:ro
+      - ${TFO_OTLP_GRPC_CERTS_PATH:-./certs/otlp-grpc}:/etc/tfo/tls:ro
     networks:
       telemetryflow_platform_net:
         ipv4_address: ${BACKEND_IP:-172.151.151.10}
+        aliases: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:3000/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 300s
     depends_on:
       postgres:
         condition: service_healthy
@@ -444,51 +521,74 @@ services:
         condition: service_healthy
       nats:
         condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
       tfo-collector:
         condition: service_started
 
   frontend:
     image: ${FRONTEND_IMAGE:-telemetryflow/telemetryflow-viz}:${FRONTEND_VERSION:-latest}
-    profiles: ["core"]
+    profiles: ["core", "all"]
     container_name: ${FRONTEND_CONTAINER_NAME:-telemetryflow-frontend}
     restart: unless-stopped
+    # Written to runtime-config.js (browser-visible): never add secrets or env_file.
     environment:
-      VITE_APP_TITLE: ${VITE_APP_TITLE:-TelemetryFlow}
-      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:${BACKEND_PORT:-3000}}
-      VITE_API_KEY: ${VITE_API_KEY:-}
-      VITE_MOCK_DATA_ENABLED: ${VITE_MOCK_DATA_ENABLED:-false}
-      VITE_REFRESH_INTERVAL_MS: ${VITE_REFRESH_INTERVAL_MS:-30000}
+      TELEMETRYFLOW_APP_TITLE: ${TELEMETRYFLOW_APP_TITLE:-TelemetryFlow}
+      TELEMETRYFLOW_API_URL: ${TELEMETRYFLOW_API_URL:-http://localhost:${FRONTEND_PORT:-8080}}
+      TELEMETRYFLOW_IAM_API_URL: ${TELEMETRYFLOW_API_URL:-http://localhost:${FRONTEND_PORT:-8080}}
+      TELEMETRYFLOW_USE_MOCK: "${TELEMETRYFLOW_USE_MOCK:-false}"
+      TELEMETRYFLOW_REFRESH_INTERVAL: "${TELEMETRYFLOW_REFRESH_INTERVAL:-30000}"
+      TELEMETRYFLOW_LIMIT_DATA: "${TELEMETRYFLOW_LIMIT_DATA:-10000}"
+      TELEMETRYFLOW_VIZ_USERNAME: "${TELEMETRYFLOW_VIZ_USERNAME:-}"
+      TELEMETRYFLOW_VIZ_EMAIL: "${TELEMETRYFLOW_VIZ_EMAIL:-}"
     ports:
       - "${FRONTEND_PORT:-8080}:80"
+    volumes:
+      - ./conf/nginx-default.conf:/etc/nginx/conf.d/default.conf:ro
     networks:
       telemetryflow_platform_net:
         ipv4_address: ${FRONTEND_IP:-172.151.151.15}
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:80/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   frontend-with-monitoring:
     image: ${FRONTEND_IMAGE:-telemetryflow/telemetryflow-viz}:${FRONTEND_VERSION:-latest}
     profiles: ["all-in"]
     container_name: ${FRONTEND_CONTAINER_NAME:-telemetryflow-frontend}-monitored
     restart: unless-stopped
+    # Written to runtime-config.js (browser-visible): never add secrets or env_file.
     environment:
-      VITE_APP_TITLE: ${VITE_APP_TITLE:-TelemetryFlow}
-      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:${BACKEND_PORT:-3000}}
-      VITE_API_KEY: ${VITE_API_KEY:-}
-      VITE_MOCK_DATA_ENABLED: ${VITE_MOCK_DATA_ENABLED:-false}
-      VITE_REFRESH_INTERVAL_MS: ${VITE_REFRESH_INTERVAL_MS:-30000}
-      VITE_OTEL_ENABLED: "true"
-      VITE_OTEL_SERVICE_NAME: ${VITE_OTEL_SERVICE_NAME:-telemetryflow-frontend}
-      VITE_OTEL_COLLECTOR_URL: http://${TFO_COLLECTOR_IP:-172.151.151.30}:4318/v1/traces
+      TELEMETRYFLOW_APP_TITLE: ${TELEMETRYFLOW_APP_TITLE:-TelemetryFlow}
+      TELEMETRYFLOW_API_URL: ${TELEMETRYFLOW_API_URL:-http://localhost:${FRONTEND_PORT:-8080}}
+      TELEMETRYFLOW_IAM_API_URL: ${TELEMETRYFLOW_API_URL:-http://localhost:${FRONTEND_PORT:-8080}}
+      TELEMETRYFLOW_USE_MOCK: "${TELEMETRYFLOW_USE_MOCK:-false}"
+      TELEMETRYFLOW_REFRESH_INTERVAL: "${TELEMETRYFLOW_REFRESH_INTERVAL:-30000}"
+      TELEMETRYFLOW_LIMIT_DATA: "${TELEMETRYFLOW_LIMIT_DATA:-10000}"
+      TELEMETRYFLOW_VIZ_USERNAME: "${TELEMETRYFLOW_VIZ_USERNAME:-}"
+      TELEMETRYFLOW_VIZ_EMAIL: "${TELEMETRYFLOW_VIZ_EMAIL:-}"
     ports:
       - "${FRONTEND_PORT:-8080}:80"
+    volumes:
+      - ./conf/nginx-default.conf:/etc/nginx/conf.d/default.conf:ro
     networks:
       telemetryflow_platform_net:
         ipv4_address: ${FRONTEND_IP:-172.151.151.15}
     depends_on:
       backend-with-monitoring:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:80/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   # ===========================================================================
   # MONITORING SERVICES (profiles: monitoring, all)
@@ -499,20 +599,20 @@ services:
     profiles: ["monitoring", "all", "all-in"]
     container_name: ${TFO_COLLECTOR_CONTAINER_NAME:-telemetryflow-collector}
     restart: unless-stopped
+    command: ["--config=/etc/tfo-collector/tfo-collector.yaml"]
     environment:
-      COLLECTOR_CONFIG: ${COLLECTOR_CONFIG:-/etc/otelcol/config.yaml}
-      CLICKHOUSE_HOST: ${CLICKHOUSE_IP:-172.151.151.40}
-      CLICKHOUSE_PORT: 9000
-      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-telemetryflow}
-      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+      TELEMETRYFLOW_ENDPOINT: ${COLLECTOR_BACKEND_ENDPOINT:-http://backend:3000}
+      TELEMETRYFLOW_API_KEY_ID: ${TELEMETRYFLOW_API_KEY_ID:-}
+      TELEMETRYFLOW_API_KEY_SECRET: ${TELEMETRYFLOW_API_KEY_SECRET:-}
+      TELEMETRYFLOW_COLLECTOR_ID: ${TELEMETRYFLOW_COLLECTOR_ID:-telemetryflow-platform-collector}
+      TELEMETRYFLOW_ENVIRONMENT: ${TELEMETRYFLOW_ENVIRONMENT:-production}
     ports:
       - "${OTEL_GRPC_PORT:-4317}:4317"
       - "${OTEL_HTTP_PORT:-4318}:4318"
       - "${OTEL_METRICS_PORT:-8889}:8889"
       - "${OTEL_HEALTH_PORT:-13133}:13133"
     volumes:
-      - ${VOLUMES_BASE_PATH:-./volumes}/collector/config:/etc/otelcol
+      - ./conf/tfo-collector.yaml:/etc/tfo-collector/tfo-collector.yaml:ro
       # Optional — serve the OTLP/gRPC receiver (:4317) over TLS. Same-host compose
       # is plaintext by default (no internet egress, unlike in-cluster k8s). To
       # secure it: mount a cert/key here and add a receivers.otlp.protocols.grpc.tls
@@ -522,25 +622,55 @@ services:
     networks:
       telemetryflow_platform_net:
         ipv4_address: ${TFO_COLLECTOR_IP:-172.151.151.30}
+    healthcheck:
+      # distroless image: no shell/wget, use the bundled probe (:13133)
+      test: ["CMD", "/usr/local/bin/healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   tfo-agent:
     image: telemetryflow/telemetryflow-agent:${TFO_AGENT_VERSION:-1.3.8}
     profiles: ["monitoring", "all"]
     container_name: ${TFO_AGENT_CONTAINER_NAME:-telemetryflow-agent}
     restart: unless-stopped
+    hostname: ${TFO_AGENT_HOSTNAME:-tfo-agent}
     environment:
-      TFO_AGENT_VERSION: ${TFO_AGENT_VERSION:-1.3.8}
-      TFO_COLLECTOR_URL: http://${TFO_COLLECTOR_IP:-172.151.151.30}:4317
-      TFO_AGENT_SCRAPE_INTERVAL: ${TFO_AGENT_SCRAPE_INTERVAL:-15s}
-      TFO_AGENT_LOG_LEVEL: ${TFO_AGENT_LOG_LEVEL:-info}
+      TELEMETRYFLOW_BACKEND_ENDPOINT: ${AGENT_BACKEND_ENDPOINT:-http://backend:3000/api/v2}
+      TELEMETRYFLOW_ENDPOINT: ${AGENT_OTLP_ENDPOINT:-http://tfo-collector:4318}
+      TELEMETRYFLOW_API_KEY_ID: ${TELEMETRYFLOW_API_KEY_ID:-}
+      TELEMETRYFLOW_API_KEY_SECRET: ${TELEMETRYFLOW_API_KEY_SECRET:-}
+      TELEMETRYFLOW_AGENT_ID: ${TELEMETRYFLOW_AGENT_ID:-telemetryflow-platform-agent}
+      TELEMETRYFLOW_AGENT_NAME: ${TELEMETRYFLOW_AGENT_NAME:-TFO Docker Agent}
+      TELEMETRYFLOW_ENVIRONMENT: ${TELEMETRYFLOW_ENVIRONMENT:-production}
+      TELEMETRYFLOW_LOG_LEVEL: ${TFO_AGENT_LOG_LEVEL:-info}
+      # Database collectors in conf/tfo-agent.yaml
+      POSTGRES_DB: ${POSTGRES_DB:-telemetryflow}
+      POSTGRES_USER: ${POSTGRES_USER:-telemetryflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-telemetryflow}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
       HOST_PROC: /host/proc
       HOST_SYS: /host/sys
     ports:
-      - "${TFO_AGENT_PORT:-2025}:2025"
+      - "${TFO_AGENT_PORT:-9191}:9191"
     volumes:
+      - ./conf/tfo-agent.yaml:/etc/tfo-agent/tfo-agent.yaml:ro
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
       - /var/log:/var/log:ro
+    depends_on:
+      tfo-collector:
+        condition: service_healthy
+    # The image has no HTTP health endpoint; check that PID 1 is still the agent.
+    healthcheck:
+      test: ["CMD-SHELL", "read c < /proc/1/comm; [ \"$$c\" = tfo-agent ]"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     networks:
       telemetryflow_platform_net:
         ipv4_address: ${TFO_AGENT_IP:-172.151.151.35}
@@ -574,9 +704,8 @@ services:
     profiles: ["tools", "all"]
     container_name: ${PORTAINER_CONTAINER_NAME:-telemetryflow-portainer}
     restart: unless-stopped
-    command: --no-auth
     ports:
-      - "${PORTAINER_PORT:-9000}:9000"
+      - "${PORTAINER_PORT:-9100}:9000"
       - "${PORTAINER_TUNNEL_PORT:-9443}:9443"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock

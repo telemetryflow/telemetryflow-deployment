@@ -60,8 +60,9 @@ JWT_SECRET=<64-char-hex>
 # 1. Generate new secrets
 make secrets-generate
 
-# 2. Update .env with new values
+# 2. Update docker-compose/tfo-platform/.env with new values
 # 3. Restart affected services
+cd docker-compose/tfo-platform
 docker compose --profile core down
 docker compose --profile core up -d
 ```

@@ -41,7 +41,7 @@ jobs:
               - 'ansible/**'
               - 'ansible-k8s/**'
             compose:
-              - 'docker-compose.yml'
+              - 'docker-compose/**'
             docs:
               - '**/*.md'
 
@@ -151,8 +151,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Validate docker-compose.yml
-        run: docker compose -f docker-compose.yml config --quiet
+      - name: Validate TFO-Platform compose with every env template
+        run: |
+          for env_file in docker-compose/tfo-platform/.env.tfo-platform*.example; do
+            docker compose -f docker-compose/tfo-platform/docker-compose.yml --env-file "$env_file" \
+              --profile core --profile monitoring --profile tools --profile all config --quiet
+          done
 
   security-scan:
     name: Scan for Secrets

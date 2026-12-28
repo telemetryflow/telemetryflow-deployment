@@ -35,9 +35,13 @@ INVENTORY_K8S   ?= $(ANSIBLE_K8S_DIR)/inventory/hosts.yml
 # =============================================================================
 # Docker Configuration
 # =============================================================================
-DOCKER_COMPOSE  ?= docker-compose.yml
-ENV_FILE        ?= .env
-ENV_EXAMPLE     ?= .env.example
+# TFO-Platform single-host stack. COMPOSE_ENV picks a template: demo, staging,
+# production, eks-staging, eks-production (empty = local base).
+COMPOSE_DIR     ?= docker-compose/tfo-platform
+COMPOSE_ENV     ?=
+DOCKER_COMPOSE  ?= $(COMPOSE_DIR)/docker-compose.yml
+ENV_FILE        ?= $(COMPOSE_DIR)/.env
+ENV_EXAMPLE     ?= $(COMPOSE_DIR)/.env.tfo-platform$(if $(COMPOSE_ENV),.$(COMPOSE_ENV)).example
 
 # =============================================================================
 # Operator Configuration
@@ -89,7 +93,7 @@ help:
 	@echo "  make version                    - Show version information"
 	@echo ""
 	@echo "$(YELLOW)Environment & Secrets:$(NC)"
-	@echo "  make env-setup                  - Copy .env.example to .env"
+	@echo "  make env-setup                  - Create $(ENV_FILE) (COMPOSE_ENV=<env>)"
 	@echo "  make secrets-generate           - Generate random secrets"
 	@echo ""
 	@echo "$(YELLOW)Ansible — VM / Bare Metal:$(NC)"
@@ -127,8 +131,8 @@ help:
 	@echo ""
 	@echo "$(YELLOW)Docker Compose — Local Development:$(NC)"
 	@echo "  make docker-up-core             - Start core services only"
-	@echo "  make docker-up-all              - Start all services + agents"
-	@echo "  make docker-up                  - Start all services (no profile)"
+	@echo "  make docker-up-all              - Start core + monitoring + tools"
+	@echo "  make docker-up                  - Start the "all" profile"
 	@echo "  make docker-down                - Stop all services"
 	@echo "  make docker-logs                - Tail Docker Compose logs"
 	@echo "  make docker-ps                  - List running services"
@@ -197,7 +201,7 @@ info:
 # Environment & Secrets
 # =============================================================================
 
-## Copy .env.example to .env (if .env does not exist)
+## Copy the compose env template to .env (if .env does not exist)
 env-setup:
 	@if [ ! -f $(ENV_FILE) ]; then \
 		cp $(ENV_EXAMPLE) $(ENV_FILE); \
@@ -373,23 +377,23 @@ operator-lint:
 # Docker Compose — Local Development
 # =============================================================================
 
-## Start all Docker Compose services
+## Start the "all" profile
 docker-up:
 	@echo "$(GREEN)Starting Docker Compose services…$(NC)"
-	docker compose -f $(DOCKER_COMPOSE) --env-file $(ENV_FILE) up -d
+	docker compose -f $(DOCKER_COMPOSE) --env-file $(ENV_FILE) --profile all up -d
 
 ## Stop all Docker Compose services
 docker-down:
 	@echo "$(YELLOW)Stopping Docker Compose services…$(NC)"
-	docker compose -f $(DOCKER_COMPOSE) --env-file $(ENV_FILE) down
+	docker compose -f $(DOCKER_COMPOSE) --env-file $(ENV_FILE) --profile "*" down
 
 ## Tail Docker Compose logs
 docker-logs:
-	docker compose -f $(DOCKER_COMPOSE) logs -f
+	docker compose -f $(DOCKER_COMPOSE) --profile "*" logs -f
 
 ## List running Docker Compose services
 docker-ps:
-	docker compose -f $(DOCKER_COMPOSE) ps
+	docker compose -f $(DOCKER_COMPOSE) --profile "*" ps
 
 ## Restart all Docker Compose services
 docker-restart:
@@ -401,10 +405,10 @@ docker-up-core:
 	@echo "$(GREEN)Starting core services…$(NC)"
 	docker compose -f $(DOCKER_COMPOSE) --env-file $(ENV_FILE) --profile core up -d
 
-## Start all services including agents
+## Start core + monitoring + tools
 docker-up-all:
-	@echo "$(GREEN)Starting all services (core + agents)…$(NC)"
-	docker compose -f $(DOCKER_COMPOSE) --env-file $(ENV_FILE) --profile core --profile agents up -d
+	@echo "$(GREEN)Starting all services (core + monitoring + tools)…$(NC)"
+	docker compose -f $(DOCKER_COMPOSE) --env-file $(ENV_FILE) --profile all up -d
 
 ## Build operator Docker image
 docker-build:

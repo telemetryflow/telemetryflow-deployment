@@ -149,12 +149,14 @@ validate-compose:
   services:
     - docker:24-dind
   script:
-    - docker compose -f docker-compose.yml config --quiet
+    - |
+      for env_file in docker-compose/tfo-platform/.env.tfo-platform*.example; do
+        docker compose -f docker-compose/tfo-platform/docker-compose.yml --env-file "$env_file" --profile core --profile monitoring --profile tools --profile all config --quiet
+      done
   rules:
     - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "develop"'
     - if: '$CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"'
     - changes:
-        - docker-compose.yml
         - docker-compose/**/*
 
 ansible-lint:

@@ -372,8 +372,12 @@ git push origin main
 ## Docker Compose Local Development
 
 ```bash
-# Core services only (Postgres, ClickHouse, Redis, NATS, Backend, Frontend)
+# Run from the repo root; see docker-compose/tfo-platform/README.md
+make env-setup            # then fill the empty secrets in docker-compose/tfo-platform/.env
+
+# Core services only (Postgres, ClickHouse, Valkey, Redis, NATS, Backend, Frontend)
 make docker-up-core
+cd docker-compose/tfo-platform
 
 # Core + monitoring (Collector, Agent)
 docker compose --profile core --profile monitoring up -d
@@ -385,7 +389,7 @@ docker compose --profile all up -d
 docker compose --profile all-in --profile monitoring --profile tools up -d
 
 # Stop
-make docker-down
+cd ../.. && make docker-down
 ```
 
 ## Post-Deployment Verification

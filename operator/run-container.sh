@@ -234,6 +234,8 @@ push_image() {
 # ---------------------------------------------------------------------------
 # Compose
 # ---------------------------------------------------------------------------
+COMPOSE_FILE_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/docker-compose/tfo-platform/docker-compose.yml"
+
 compose_up() {
   header "Starting containers..."
   local profile_args=()
@@ -242,16 +244,16 @@ compose_up() {
   done
 
   echo "Profiles: ${profile_args[*]:-<none - operator only>}"
-  docker compose "${profile_args[@]}" up -d
+  docker compose -f "${COMPOSE_FILE_PATH}" "${profile_args[@]}" up -d
 
   echo ""
   echo "Running containers:"
-  docker compose "${profile_args[@]}" ps
+  docker compose -f "${COMPOSE_FILE_PATH}" "${profile_args[@]}" ps
 }
 
 compose_down() {
   header "Stopping containers..."
-  docker compose --profile core --profile monitoring --profile tools --profile all down
+  docker compose -f "${COMPOSE_FILE_PATH}" --profile core --profile monitoring --profile tools --profile all down
   echo "All containers stopped."
 }
 

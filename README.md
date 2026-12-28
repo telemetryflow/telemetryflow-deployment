@@ -209,8 +209,7 @@ make docker-up-all
 ### 2 — Ansible (VM / Bare Metal)
 
 ```bash
-cp .env.example .env            # Edit values
-make env-setup
+make env-setup                  # creates docker-compose/tfo-platform/.env for the Docker path
 
 # Deploy to VMs
 make ansible-vm-deploy
@@ -428,8 +427,7 @@ telemetryflow-deployment/
 │   ├── NETWORKING.md                     # Network architecture and policies
 │   └── CI-CD-GUIDE.md                    # CI/CD pipeline configuration
 │
-├── docker-compose.yml                    # Docker Compose (12 services, 4 profiles)
-├── .env.example                          # Environment template (936 lines, 26 sections)
+├── docker-compose/                       # Compose stacks (tfo-platform/: single host, env templates per environment)
 ├── .gitlab-ci.yml                        # GitLab CI/CD pipeline (6 stages, 11 jobs)
 ├── Makefile                              # Top-level task runner
 ├── CHANGELOG.md                          # Version history
@@ -447,7 +445,7 @@ telemetryflow-deployment/
 | **Ansible K8s** | `ansible-k8s/`        | Kubernetes cluster deployment (RKE2/Rancher, Helm)             |
 | **Helm**        | `helm/telemetryflow/` | Standard Kubernetes deployment with templated manifests        |
 | **Operator**    | `operator/`           | Advanced Kubernetes deployment with custom resource management |
-| **Docker**      | `docker-compose.yml`  | Local development and single-node evaluation                   |
+| **Docker**      | `docker-compose/tfo-platform/` | Local development and single-node evaluation                   |
 
 ## Helm Environment Overlays
 

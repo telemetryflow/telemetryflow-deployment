@@ -72,3 +72,6 @@ ansible-k8s/inventory/group_vars/all/token.yml
 !scripts/generate-otlp-grpc-tls.sh
 # OTLP/gRPC TLS scratch output (cert/key generated at run time — never commit)
 .otlp-grpc-tls.out/
+
+# Per-stack compose env templates (placeholders only)
+!.env.tfo-*.example

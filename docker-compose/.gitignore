@@ -10,3 +10,6 @@
 # .gitignore ignores ".env.*"; these committed defaults are the exception.
 !**/.env.defaults
 
+
+# Bind-mount data of the compose stacks
+**/volumes/

@@ -144,6 +144,7 @@ nats:
 
 ```bash
 # View all logs
+cd docker-compose/tfo-platform
 docker compose logs -f
 
 # Specific service logs
