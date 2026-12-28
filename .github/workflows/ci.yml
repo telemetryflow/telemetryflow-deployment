@@ -26,7 +26,7 @@ jobs:
       compose: ${{ steps.filter.outputs.compose }}
       docs: ${{ steps.filter.outputs.docs }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Detect changed paths
         id: filter
@@ -51,7 +51,7 @@ jobs:
     needs: [detect-changes]
     if: needs.detect-changes.outputs.helm == 'true' || github.event_name == 'push'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up Helm
         uses: azure/setup-helm@v4
@@ -77,10 +77,10 @@ jobs:
     needs: [detect-changes]
     if: needs.detect-changes.outputs.ansible == 'true' || github.event_name == 'push'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -88,7 +88,14 @@ jobs:
         run: pip install ansible-lint
 
       - name: Install required collections
-        run: ansible-galaxy collection install community.docker community.general ansible.posix
+        # galaxy.ansible.com answers 503 now and then.
+        run: |
+          for attempt in 1 2 3 4 5; do
+            ansible-galaxy collection install community.docker community.general ansible.posix && exit 0
+            echo "::warning::Ansible Galaxy attempt $attempt failed, retrying"
+            sleep $((attempt * 20))
+          done
+          exit 1
 
       - name: Lint ansible/
         working-directory: ansible
@@ -104,10 +111,10 @@ jobs:
     needs: [detect-changes]
     if: needs.detect-changes.outputs.operator == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version: "1.26"
           cache-dependency-path: operator/go.sum
@@ -131,10 +138,10 @@ jobs:
     needs: [detect-changes]
     if: needs.detect-changes.outputs.operator == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version: "1.26"
           cache-dependency-path: operator/go.sum
@@ -149,7 +156,7 @@ jobs:
     needs: [detect-changes]
     if: needs.detect-changes.outputs.compose == 'true' || github.event_name == 'push'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Validate TFO-Platform compose with every env template
         run: |
@@ -162,7 +169,7 @@ jobs:
     name: Scan for Secrets
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -178,7 +185,7 @@ jobs:
     needs: [detect-changes]
     if: needs.detect-changes.outputs.docs == 'true' || github.event_name == 'push'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Check Markdown Files Exist
         run: |

@@ -41,7 +41,7 @@ jobs:
       #   - Required reviewers: enabled
       #   - Wait timer: 2 minutes
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4

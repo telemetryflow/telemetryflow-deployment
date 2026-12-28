@@ -76,7 +76,7 @@ jobs:
     environment:
       name: ${{ github.event.inputs.environment || 'demo' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Resolve deploy lane
         id: lane
