@@ -392,6 +392,7 @@ frontend:
   # nginx server block — overrides the image default so /api and /ws reach the
   # in-cluster Uptime backend. security-headers.inc is baked into the image.
   nginxConfig:
+    # Rendered with tpl, so the backend address follows the release namespace.
     serverBlock: |
       server {
         listen 80;
@@ -410,7 +411,7 @@ frontend:
         proxy_busy_buffers_size 32k;
 
         location /api/ {
-          proxy_pass http://tfo-uptime-backend.telemetryflow.svc.cluster.local:3000/api/;
+          proxy_pass http://tfo-uptime-backend.{{ include "uptime.namespace" . }}.svc.cluster.local:3000/api/;
           proxy_http_version 1.1;
           proxy_set_header Host $host;
           proxy_set_header X-Real-IP $remote_addr;
@@ -422,7 +423,7 @@ frontend:
         }
 
         location /ws {
-          proxy_pass http://tfo-uptime-backend.telemetryflow.svc.cluster.local:3000/ws;
+          proxy_pass http://tfo-uptime-backend.{{ include "uptime.namespace" . }}.svc.cluster.local:3000/ws;
           proxy_http_version 1.1;
           proxy_set_header Upgrade $http_upgrade;
           proxy_set_header Connection "upgrade";

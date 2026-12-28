@@ -18,7 +18,7 @@
 #              helm/values/<env>/tfo-uptime-<env>-shared.yaml
 #
 # Chart     : helm/tfo-uptime
-# Namespace : telemetryflow
+# Namespace : telemetryflow (override with NAMESPACE=<ns>)
 # Hosts     : read from the selected overlay's ingress blocks (per environment).
 #
 # Prefer the thin wrappers:
@@ -156,6 +156,7 @@ echo "==> Precheck (lint + template)..."
 helm lint "${CHART_DIR}" -f "${VALUES_BASE}" -f "${VALUES_OVERLAY}" || true
 helm template "${RELEASE}" "${CHART_DIR}" --namespace "${NAMESPACE}" \
   -f "${VALUES_BASE}" -f "${VALUES_OVERLAY}" \
+  --set-string "global.namespace=${NAMESPACE}" \
   --set imagePullSecrets.ecr.password=precheck > /dev/null
 echo "==> precheck OK"
 echo ""
@@ -168,6 +169,7 @@ helm upgrade --install "${RELEASE}" "${CHART_DIR}" \
   -f "${VALUES_BASE}" \
   -f "${VALUES_OVERLAY}" \
   --namespace "${NAMESPACE}" \
+  --set-string "global.namespace=${NAMESPACE}" \
   --create-namespace \
   --timeout "${TIMEOUT}" \
   --wait \

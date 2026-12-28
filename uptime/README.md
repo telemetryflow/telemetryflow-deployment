@@ -196,6 +196,12 @@ helm upgrade --install telemetryflow-uptime helm/tfo-uptime \
   --set imagePullSecrets.ecr.password="$(aws ecr get-login-password --region ap-southeast-1)"
 ```
 
+**Another namespace:** `NAMESPACE=<ns> bash uptime/scripts/deploy-uptime.sh` (also
+the `-shared` and `update-` scripts) moves the app tier, its own datastores and
+the frontend's `/api` proxy target. Shared datastores stay in `observability`.
+With raw Helm, `-n <ns>` alone is not enough because the values set
+`global.namespace`; also pass `--set-string global.namespace=<ns>`.
+
 ### First-boot init order (backend pod)
 
 1. **create-postgres-db** — waits for PostgreSQL, creates `telemetryflow_uptime_db` if absent.

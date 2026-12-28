@@ -10,7 +10,7 @@ metadata:
     {{- include "uptime.labels" . | nindent 4 }}
 data:
   default.conf: |
-    {{- .Values.frontend.nginxConfig.serverBlock | nindent 4 }}
+    {{- tpl .Values.frontend.nginxConfig.serverBlock . | nindent 4 }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -70,7 +70,7 @@ spec:
         app.kubernetes.io/component: frontend
         {{- include "uptime.selectorLabels" (dict "root" . "componentName" .Values.frontend.name) | nindent 8 }}
       annotations:
-        checksum/nginx: {{ .Values.frontend.nginxConfig.serverBlock | sha256sum }}
+        checksum/nginx: {{ tpl .Values.frontend.nginxConfig.serverBlock . | sha256sum }}
         checksum/env: {{ toYaml .Values.frontend.env | sha256sum }}
         checksum/image: {{ printf "%s:%s" .Values.frontend.image.repository .Values.frontend.image.tag | sha256sum }}
     spec:
