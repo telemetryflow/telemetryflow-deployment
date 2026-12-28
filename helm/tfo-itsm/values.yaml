@@ -35,7 +35,7 @@ backend:
   replicas: 1
 
   image:
-    repository: 112233445566.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-itsm-backend
+    repository: 112233445566.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-itsm
     tag: "3.1.0"
     pullPolicy: IfNotPresent
 
@@ -233,7 +233,7 @@ frontend:
   replicas: 1
 
   image:
-    repository: 112233445566.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-itsm-frontend
+    repository: 112233445566.dkr.ecr.ap-southeast-1.amazonaws.com/telemetryflow/telemetryflow-itsm-viz
     tag: "3.1.0"
     pullPolicy: IfNotPresent
 
