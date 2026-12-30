@@ -1,0 +1,5 @@
+# ECR pull tokens for TFO-Platform and TFO-Uptime on the demo cluster.
+#   helm upgrade --install tfo-ecr-pull helm/tfo-ecr-pull -n observability -f helm/values/demo/tfo-ecr-pull-demo.yaml
+registry: "112233445566.dkr.ecr.ap-southeast-1.amazonaws.com"
+nodeSelector:
+  telemetryflow.io/role: workload

@@ -1,0 +1,29 @@
+# An ECR pull token lasts 12 hours. This CronJob renews it in the pull Secrets that
+# the releases below already use. Workloads are not changed or restarted.
+# TFO-ITSM renews its own token (helm/tfo-itsm, dbFresh.pullLatest).
+name: tfo-ecr-pull
+schedule: "15 */6 * * *"
+timeZone: Asia/Jakarta
+
+# 112233445566.dkr.ecr.ap-southeast-1.amazonaws.com: also gives account and region.
+registry: ""
+# Assumed by the role of the nodes; made by scripts/create-ecr-pull-role.sh.
+role: tfo-ecr-pull
+
+# Existing Secrets, created by the Helm releases.
+secrets:
+  - namespace: observability # TFO-Platform
+    name: telemetryflow-ecr-secret
+  - namespace: telemetryflow # TFO-Uptime
+    name: telemetryflow-ecr-secret
+
+# Public image with aws and kubectl: this job must not need ECR itself.
+image:
+  repository: alpine/k8s
+  tag: "1.29.10" # also used by the evicted-pod cleaner
+  pullPolicy: IfNotPresent
+
+nodeSelector: {}
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { cpu: 500m, memory: 512Mi }

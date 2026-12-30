@@ -95,3 +95,22 @@ be reachable AND present in the serving cert SANs:
 - [DEPLOYMENT.md](./DEPLOYMENT.md) — stage-runner pipeline (`scripts/deploy-ansible-k8s.sh`)
 - [NETWORKING.md](./NETWORKING.md) — port reference and DNS layout
 - [ANSIBLE-GUIDE.md](./ANSIBLE-GUIDE.md) — inventory, SSH key and group_vars layout
+
+## Automatic ECR pull tokens
+
+An ECR pull token lasts 12 hours. Without renewal a pod that moves or restarts later
+cannot pull its image. On the demo cluster the tokens renew themselves:
+
+| Product | Renewed by | Secret | IAM role |
+|---|---|---|---|
+| TFO-Platform, TFO-Uptime | CronJob `tfo-ecr-pull` (`helm/tfo-ecr-pull`), every 6 hours | `telemetryflow-ecr-secret` in `observability` and `telemetryflow` | `tfo-ecr-pull` |
+| TFO-ITSM | the demo reset, every 4 hours | `tfo-itsm-ecr-token` | `tfo-itsm-ecr-pull` |
+
+The IAM roles may only pull their own images; the role of the nodes assumes them.
+
+```bash
+AWS_PROFILE=... bash scripts/create-ecr-pull-role.sh        # once
+helm upgrade --install tfo-ecr-pull helm/tfo-ecr-pull -n observability \
+  -f helm/values/demo/tfo-ecr-pull-demo.yaml
+kubectl create job -n observability --from=cronjob/tfo-ecr-pull ecr-pull-now   # renew now
+```

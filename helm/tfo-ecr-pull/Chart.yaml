@@ -1,0 +1,6 @@
+apiVersion: v2
+name: tfo-ecr-pull
+description: Keeps the ECR image pull Secrets of TFO-Platform and TFO-Uptime valid
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
