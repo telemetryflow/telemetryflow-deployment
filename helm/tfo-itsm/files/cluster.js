@@ -1,7 +1,8 @@
 // Used by the demo reset to run the newest images:
 //   node cluster.js login    stores a fresh ECR pull token (they last 12 hours) in a Secret
 //   restartDeployments()     makes the deployments pull their image again
-// The token comes from the IAM role of the node, the rights from a small Role.
+// The role of the node assumes ECR_ROLE, which may only pull the ITSM images
+// (itsm/scripts/create-ecr-pull-role.sh).
 const { readFileSync } = require("fs");
 const https = require("https");
 const { createRequire } = require("module");
@@ -47,11 +48,17 @@ async function call(...args) {
 }
 
 async function login() {
-  const { ECRClient, GetAuthorizationTokenCommand } = createRequire("/app/backend/package.json")("@aws-sdk/client-ecr");
+  const req = createRequire("/app/backend/package.json");
+  const { ECRClient, GetAuthorizationTokenCommand } = req("@aws-sdk/client-ecr");
+  const { STSClient, AssumeRoleCommand } = req("@aws-sdk/client-sts");
   const registry = e.IMAGE_REGISTRY;
-  const region = /\.ecr\.([a-z0-9-]+)\.amazonaws\.com$/.exec(registry)?.[1];
+  const [, account, region] = /^(\d+)\.dkr\.ecr\.([a-z0-9-]+)\.amazonaws\.com$/.exec(registry) || [];
   if (!region) throw new Error("the image is not in ECR");
-  const { authorizationData } = await new ECRClient({ region }).send(new GetAuthorizationTokenCommand({}));
+  const { Credentials: c } = await new STSClient({ region }).send(
+    new AssumeRoleCommand({ RoleArn: `arn:aws:iam::${account}:role/${e.ECR_ROLE}`, RoleSessionName: "tfo-itsm-db-fresh", DurationSeconds: 3600 }),
+  );
+  const credentials = { accessKeyId: c.AccessKeyId, secretAccessKey: c.SecretAccessKey, sessionToken: c.SessionToken };
+  const { authorizationData } = await new ECRClient({ region, credentials }).send(new GetAuthorizationTokenCommand({}));
   const auth = authorizationData[0].authorizationToken;
   const secret = {
     apiVersion: "v1",
@@ -64,7 +71,7 @@ async function login() {
   let status = await call("PATCH", `${path}/${e.PULL_SECRET}`, { data: secret.data }, "application/merge-patch+json");
   if (status === 404) status = await call("POST", path, secret);
   if (status >= 300) throw new Error(`storing the pull token: the Kubernetes API answered ${status}`);
-  console.log("New ECR pull token stored.");
+  console.log(`New ECR pull token stored, valid until ${authorizationData[0].expiresAt.toISOString()}.`);
 }
 
 async function restartDeployments() {

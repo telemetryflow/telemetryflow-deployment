@@ -125,9 +125,10 @@ kubectl logs -n telemetryflow job/tfo-itsm-seed -c seed
 
   With `dbFresh.pullLatest` (on in the demo) each reset also runs the newest images of
   the configured tag: it renews the ECR pull token (Secret `tfo-itsm-ecr-token`), resets
-  with a freshly pulled backend image and restarts backend and frontend. The IAM role of
-  the nodes needs `ecr:GetAuthorizationToken`, `ecr:BatchGetImage` and
-  `ecr:GetDownloadUrlForLayer`; without them the reset stops before deleting anything.
+  with a freshly pulled backend image and restarts backend and frontend. For the
+  token the nodes assume the IAM role `tfo-itsm-ecr-pull`, which may only pull the two
+  ITSM images. Create it once with `itsm/scripts/create-ecr-pull-role.sh`; without it
+  the reset stops before deleting anything.
 
   ```bash
   # now, pause, resume, last run

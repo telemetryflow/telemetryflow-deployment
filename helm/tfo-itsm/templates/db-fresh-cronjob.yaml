@@ -56,6 +56,8 @@ spec:
                   value: {{ include "itsm.namespace" . }}
                 - name: IMAGE_REGISTRY
                   value: {{ .Values.backend.image.repository | splitList "/" | first }}
+                - name: ECR_ROLE
+                  value: {{ .Values.dbFresh.ecrRole }}
                 - name: PULL_SECRET
                   value: {{ .Values.dbFresh.pullSecret }}
               securityContext:
