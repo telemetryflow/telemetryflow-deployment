@@ -54,6 +54,7 @@ frontend:
 dbFresh:
   enabled: true
   schedule: "0 */4 * * *"
+  pullLatest: true
 
 secrets:
   create: true

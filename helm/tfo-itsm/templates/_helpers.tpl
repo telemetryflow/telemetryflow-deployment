@@ -41,6 +41,9 @@ labels:
 {{- $names = append $names $cfg.name }}
 {{- end }}
 {{- end }}
+{{- if and .Values.dbFresh.enabled .Values.dbFresh.pullLatest }}
+{{- $names = append $names .Values.dbFresh.pullSecret }}
+{{- end }}
 {{- range .Values.global.imagePullSecrets }}
 {{- $names = append $names . }}
 {{- end }}

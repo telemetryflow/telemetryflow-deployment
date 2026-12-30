@@ -123,6 +123,12 @@ kubectl logs -n telemetryflow job/tfo-itsm-seed -c seed
   It and the seed jobs of a deploy wait for each other, and a run that cannot start
   within an hour is skipped. Set by `dbFresh` in the demo overlays; the chart refuses it in any other environment.
 
+  With `dbFresh.pullLatest` (on in the demo) each reset also runs the newest images of
+  the configured tag: it renews the ECR pull token (Secret `tfo-itsm-ecr-token`), resets
+  with a freshly pulled backend image and restarts backend and frontend. The IAM role of
+  the nodes needs `ecr:GetAuthorizationToken`, `ecr:BatchGetImage` and
+  `ecr:GetDownloadUrlForLayer`; without them the reset stops before deleting anything.
+
   ```bash
   # now, pause, resume, last run
   kubectl create job -n telemetryflow --from=cronjob/tfo-itsm-db-fresh db-fresh-now

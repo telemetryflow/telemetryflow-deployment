@@ -32,4 +32,6 @@ data:
   {{- if .Values.dbFresh.enabled }}
   db-fresh.js: |
     {{- .Files.Get "files/db-fresh.js" | nindent 4 }}
+  cluster.js: |
+    {{- .Files.Get "files/cluster.js" | nindent 4 }}
   {{- end }}

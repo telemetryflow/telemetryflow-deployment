@@ -346,6 +346,11 @@ dbFresh:
   schedule: "0 */4 * * *"
   timeZone: "Asia/Jakarta"
   suspend: false
+  # Also run the newest images: renew the ECR pull token, reset with a freshly pulled
+  # backend image, then restart backend and frontend. Needs ECR read rights on the IAM
+  # role of the nodes; without them the reset stops before anything is deleted.
+  pullLatest: false
+  pullSecret: tfo-itsm-ecr-token
 
 # S3-compatible storage for attachments: RustFS in this release, or external S3.
 objectStorage:

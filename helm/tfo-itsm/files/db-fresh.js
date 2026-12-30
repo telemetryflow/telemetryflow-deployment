@@ -107,7 +107,13 @@ async function main() {
   console.log("The demo is fresh.");
 }
 
-withDataLock(main).catch((error) => {
+async function restart() {
+  if (!e.RESTART_DEPLOYMENTS) return;
+  // The data is complete by now: a failed restart must not empty it again.
+  await require("/scripts/cluster.js").restartDeployments().catch((error) => console.error("WARNING: not restarted:", error.message));
+}
+
+withDataLock(main).then(restart).catch((error) => {
   console.error("db:fresh failed:", error.message);
   process.exit(1);
 });

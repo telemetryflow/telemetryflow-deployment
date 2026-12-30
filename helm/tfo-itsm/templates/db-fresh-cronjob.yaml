@@ -1,7 +1,8 @@
 {{/*
 Demo reset: `db:fresh` on a schedule (files/db-fresh.js). DELETES ALL ITSM DATA.
-Runs on the node of the backend with the image that is already there, because
-the ECR pull token expires after 12 hours.
+Runs on the node of the backend and starts from the image that is already there,
+because an ECR pull token lasts 12 hours. With dbFresh.pullLatest it first renews
+that token, resets with a newly pulled image and restarts backend and frontend.
 */}}
 {{- if .Values.dbFresh.enabled }}
 {{- if ne .Values.global.environment "demo" }}
@@ -32,8 +33,8 @@ spec:
         spec:
           {{- include "itsm.imagePullSecrets" . | nindent 10 }}
           restartPolicy: Never
-          serviceAccountName: {{ .Values.backend.serviceAccount.name }}
-          automountServiceAccountToken: false
+          serviceAccountName: {{ ternary $name .Values.backend.serviceAccount.name .Values.dbFresh.pullLatest }}
+          automountServiceAccountToken: {{ .Values.dbFresh.pullLatest }}
           enableServiceLinks: false
           securityContext:
             {{- toYaml .Values.backend.podSecurityContext | nindent 12 }}
@@ -44,14 +45,40 @@ spec:
                   labelSelector:
                     matchLabels:
                       {{- include "itsm.selectorLabels" (dict "root" . "name" .Values.backend.name) | nindent 22 }}
+          {{- if .Values.dbFresh.pullLatest }}
+          initContainers:
+            - name: ecr-login
+              image: {{ include "itsm.backendImage" . | quote }}
+              imagePullPolicy: IfNotPresent
+              command: ["node", "/scripts/cluster.js"]
+              env:
+                - name: NAMESPACE
+                  value: {{ include "itsm.namespace" . }}
+                - name: IMAGE_REGISTRY
+                  value: {{ .Values.backend.image.repository | splitList "/" | first }}
+                - name: PULL_SECRET
+                  value: {{ .Values.dbFresh.pullSecret }}
+              securityContext:
+                {{- toYaml .Values.backend.containerSecurityContext | nindent 16 }}
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+          {{- end }}
           containers:
             - name: db-fresh
               image: {{ include "itsm.backendImage" . | quote }}
-              imagePullPolicy: IfNotPresent
+              imagePullPolicy: {{ ternary "Always" "IfNotPresent" .Values.dbFresh.pullLatest }}
               command: ["node", "/scripts/db-fresh.js"]
               {{- include "itsm.backendEnvSources" . | nindent 14 }}
                 - name: CONFIRM_PRODUCTION
                   value: "yes"
+                {{- if .Values.dbFresh.pullLatest }}
+                - name: NAMESPACE
+                  value: {{ include "itsm.namespace" . }}
+                - name: RESTART_DEPLOYMENTS
+                  value: "{{ .Values.backend.name }}{{ if .Values.frontend.enabled }},{{ .Values.frontend.name }}{{ end }}"
+                {{- end }}
               securityContext:
                 {{- toYaml .Values.backend.containerSecurityContext | nindent 16 }}
               resources:
@@ -76,4 +103,43 @@ spec:
           tolerations:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+{{- if .Values.dbFresh.pullLatest }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  {{- include "itsm.metadata" (dict "root" . "name" $name "component" "db-fresh") | nindent 2 }}
+automountServiceAccountToken: false
+---
+# Only its own pull Secret and a restart of the two ITSM deployments.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  {{- include "itsm.metadata" (dict "root" . "name" $name "component" "db-fresh") | nindent 2 }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"] # cannot be limited to a name
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ .Values.dbFresh.pullSecret | quote }}]
+    verbs: ["patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: [{{ .Values.backend.name | quote }}, {{ .Values.frontend.name | quote }}]
+    verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  {{- include "itsm.metadata" (dict "root" . "name" $name "component" "db-fresh") | nindent 2 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ include "itsm.namespace" . }}
+{{- end }}
 {{- end }}
