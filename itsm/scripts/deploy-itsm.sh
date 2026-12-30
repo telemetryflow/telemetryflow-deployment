@@ -22,7 +22,7 @@ set -euo pipefail
 RELEASE="telemetryflow-itsm"
 NAMESPACE="${NAMESPACE:-telemetryflow}"
 MODE="${MODE:-own}"
-TIMEOUT="${TIMEOUT:-15m}"
+TIMEOUT="${TIMEOUT:-25m}"
 AWS_REGION="${AWS_REGION:-ap-southeast-1}"
 REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 CHART_DIR="${REPO_DIR}/helm/tfo-itsm"

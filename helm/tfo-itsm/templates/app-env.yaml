@@ -27,6 +27,8 @@ metadata:
 data:
   migrate.js: |
     {{- .Files.Get "files/migrate.js" | nindent 4 }}
+  data-lock.js: |
+    {{- .Files.Get "files/data-lock.js" | nindent 4 }}
   {{- if .Values.dbFresh.enabled }}
   db-fresh.js: |
     {{- .Files.Get "files/db-fresh.js" | nindent 4 }}

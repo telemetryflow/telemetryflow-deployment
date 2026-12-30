@@ -120,7 +120,8 @@ kubectl logs -n telemetryflow job/tfo-itsm-seed -c seed
 - **The demo resets itself every 4 hours** (00, 04, 08, ... Asia/Jakarta): CronJob
   `tfo-itsm-db-fresh` deletes all ITSM data, then migrates and loads core and sample
   data. The API answers with errors while it runs, and everyone has to sign in again.
-  Set by `dbFresh` in the demo overlays; the chart refuses it in any other environment.
+  It and the seed jobs of a deploy wait for each other, and a run that cannot start
+  within an hour is skipped. Set by `dbFresh` in the demo overlays; the chart refuses it in any other environment.
 
   ```bash
   # now, pause, resume, last run

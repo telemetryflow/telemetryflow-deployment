@@ -21,7 +21,8 @@ metadata:
     helm.sh/hook-delete-policy: before-hook-creation
 spec:
   backoffLimit: 3
-  activeDeadlineSeconds: 900
+  # Includes waiting for a running demo reset.
+  activeDeadlineSeconds: 1500
   template:
     metadata:
       labels:
@@ -41,7 +42,7 @@ spec:
         - name: seed
           image: {{ include "itsm.backendImage" $ | quote }}
           imagePullPolicy: {{ $.Values.backend.image.pullPolicy }}
-          command: ["sh", "-c", {{ $job.command | quote }}]
+          command: ["node", "/scripts/data-lock.js", {{ $job.command | quote }}]
           {{- include "itsm.backendEnvSources" $ | nindent 10 }}
           {{- if $.Values.seed.sample.confirmProduction }}
             - name: CONFIRM_PRODUCTION
@@ -52,6 +53,9 @@ spec:
           resources:
             {{- toYaml $.Values.seed.resources | nindent 12 }}
           volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:

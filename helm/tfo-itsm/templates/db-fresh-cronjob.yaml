@@ -17,7 +17,7 @@ spec:
   timeZone: {{ .Values.dbFresh.timeZone | quote }}
   suspend: {{ .Values.dbFresh.suspend }}
   concurrencyPolicy: Forbid
-  startingDeadlineSeconds: 600
+  startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
   jobTemplate:

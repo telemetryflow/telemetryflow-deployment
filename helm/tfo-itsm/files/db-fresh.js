@@ -8,6 +8,7 @@ const { execFileSync } = require("child_process");
 const req = createRequire("/app/backend/package.json");
 const { Client } = req("pg");
 const Redis = req("ioredis");
+const { withDataLock } = require("/scripts/data-lock.js");
 const LOCK_KEY = 731100; // the lock of migrate.js
 const e = process.env;
 
@@ -106,7 +107,7 @@ async function main() {
   console.log("The demo is fresh.");
 }
 
-main().catch((error) => {
+withDataLock(main).catch((error) => {
   console.error("db:fresh failed:", error.message);
   process.exit(1);
 });
