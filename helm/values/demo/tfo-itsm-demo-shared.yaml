@@ -51,6 +51,11 @@ frontend:
             pathType: Prefix
     tls: []
 
+# Every 4 hours all demo data is replaced by fresh sample data.
+dbFresh:
+  enabled: true
+  schedule: "0 */4 * * *"
+
 secrets:
   create: true
   data:

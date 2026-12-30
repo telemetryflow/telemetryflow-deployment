@@ -1,0 +1,79 @@
+{{/*
+Demo reset: `db:fresh` on a schedule (files/db-fresh.js). DELETES ALL ITSM DATA.
+Runs on the node of the backend with the image that is already there, because
+the ECR pull token expires after 12 hours.
+*/}}
+{{- if .Values.dbFresh.enabled }}
+{{- if ne .Values.global.environment "demo" }}
+{{- fail "dbFresh deletes all ITSM data: it is only allowed with global.environment=demo" }}
+{{- end }}
+{{- $name := "tfo-itsm-db-fresh" }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  {{- include "itsm.metadata" (dict "root" . "name" $name "component" "db-fresh") | nindent 2 }}
+spec:
+  schedule: {{ .Values.dbFresh.schedule | quote }}
+  timeZone: {{ .Values.dbFresh.timeZone | quote }}
+  suspend: {{ .Values.dbFresh.suspend }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            {{- include "itsm.selectorLabels" (dict "root" . "name" $name) | nindent 12 }}
+            app.kubernetes.io/component: db-fresh
+        spec:
+          {{- include "itsm.imagePullSecrets" . | nindent 10 }}
+          restartPolicy: Never
+          serviceAccountName: {{ .Values.backend.serviceAccount.name }}
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            {{- toYaml .Values.backend.podSecurityContext | nindent 12 }}
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      {{- include "itsm.selectorLabels" (dict "root" . "name" .Values.backend.name) | nindent 22 }}
+          containers:
+            - name: db-fresh
+              image: {{ include "itsm.backendImage" . | quote }}
+              imagePullPolicy: IfNotPresent
+              command: ["node", "/scripts/db-fresh.js"]
+              {{- include "itsm.backendEnvSources" . | nindent 14 }}
+                - name: CONFIRM_PRODUCTION
+                  value: "yes"
+              securityContext:
+                {{- toYaml .Values.backend.containerSecurityContext | nindent 16 }}
+              resources:
+                {{- toYaml .Values.seed.resources | nindent 16 }}
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: scripts
+              configMap:
+                name: {{ .Values.backend.name }}-scripts
+          {{- with .Values.backend.nodeSelector }}
+          nodeSelector:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.backend.tolerations }}
+          tolerations:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+{{- end }}

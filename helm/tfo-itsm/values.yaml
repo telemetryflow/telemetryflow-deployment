@@ -339,6 +339,14 @@ seed:
       cpu: "1"
       memory: "1Gi"
 
+# Demo only: empty the ITSM databases on a schedule, then load core and sample
+# data (`db:fresh`). DELETES ALL ITSM DATA; refused unless global.environment=demo.
+dbFresh:
+  enabled: false
+  schedule: "0 */4 * * *"
+  timeZone: "Asia/Jakarta"
+  suspend: false
+
 # S3-compatible storage for attachments: RustFS in this release, or external S3.
 objectStorage:
   rustfs:

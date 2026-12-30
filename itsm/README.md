@@ -117,6 +117,18 @@ kubectl logs -n telemetryflow deploy/tfo-itsm-backend -c run-migrations
 kubectl logs -n telemetryflow job/tfo-itsm-seed -c seed
 ```
 
+- **The demo resets itself every 4 hours** (00, 04, 08, ... Asia/Jakarta): CronJob
+  `tfo-itsm-db-fresh` deletes all ITSM data, then migrates and loads core and sample
+  data. The API answers with errors while it runs, and everyone has to sign in again.
+  Set by `dbFresh` in the demo overlays; the chart refuses it in any other environment.
+
+  ```bash
+  # now, pause, resume, last run
+  kubectl create job -n telemetryflow --from=cronjob/tfo-itsm-db-fresh db-fresh-now
+  kubectl patch cronjob -n telemetryflow tfo-itsm-db-fresh -p '{"spec":{"suspend":true}}'
+  kubectl patch cronjob -n telemetryflow tfo-itsm-db-fresh -p '{"spec":{"suspend":false}}'
+  kubectl logs -n telemetryflow -l app.kubernetes.io/name=tfo-itsm-db-fresh --tail=50
+  ```
 - The chart does not back up data. Back up PostgreSQL, ClickHouse, the RustFS
   volume and the Secret before upgrades that carry migrations.
 - `frontend.realIpFrom` lists the proxies whose `X-Forwarded-For` is believed;
