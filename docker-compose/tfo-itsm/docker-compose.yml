@@ -110,6 +110,10 @@ x-backend-env: &backend-env
   SSO_ENABLED: ${SSO_ENABLED:-false}
   SSO_LOGIN_PROVIDER_IDS: ${SSO_LOGIN_PROVIDER_IDS:-}
 
+  # Both set = BullMQ board at /admin/queues; either empty = not mounted.
+  BULL_BOARD_USER: ${BULL_BOARD_USER:-}
+  BULL_BOARD_PASSWORD: ${BULL_BOARD_PASSWORD:-}
+
   # S3-compatible storage for attachments. Without a bucket, files go to LOCAL_STORAGE_PATH.
   # TelemetryFlow's own AI provider, for organizations without a key of their own (all empty = none)
   TELEMETRYFLOW_AI_PROVIDER: ${TELEMETRYFLOW_AI_PROVIDER:-}
@@ -362,6 +366,12 @@ services:
       <<: *backend-env
       # Required in production: at least 12 characters. Users must change it at first login.
       SEED_DEFAULT_PASSWORD: ${SEED_DEFAULT_PASSWORD:-}
+      # "true" seeds the documented per-role logins: public demonstrations only.
+      SEED_DOCUMENTED_PASSWORDS: ${SEED_DOCUMENTED_PASSWORDS:-false}
+      # System API key of TFO-Agent and TFO-Collector, as set for them below. Empty = the
+      # development values in the source code, which are public: set both before the first install.
+      TELEMETRYFLOW_API_KEY_ID: ${TELEMETRYFLOW_API_KEY_ID:-}
+      TELEMETRYFLOW_API_KEY_SECRET: ${TELEMETRYFLOW_API_KEY_SECRET:-}
     networks: [telemetryflow_itsm_net]
     depends_on:
       migrate: { condition: service_completed_successfully }

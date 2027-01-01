@@ -26,6 +26,10 @@ open http://localhost:8300
 Sign in as `administrator.telemetryflow@telemetryflow.id` with
 `SEED_DEFAULT_PASSWORD` (12+ characters) and change it when asked.
 
+Before that first seed, also set `TELEMETRYFLOW_API_KEY_ID` and
+`TELEMETRYFLOW_API_KEY_SECRET`. Empty seeds the development key from the source code,
+which is public.
+
 `<env>` is `demo`, `staging`, `production`, `eks-staging` or `eks-production`;
 the files mirror the Helm overlays (URL, registry, log level).
 
