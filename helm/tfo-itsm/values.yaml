@@ -725,6 +725,150 @@ backend:
     # Recording requests (deletes) a user may send a minute (1-10000). Default 20.
     CHAT_RECORDING_DELETES_PER_MINUTE: ""
 
+    # Analytics report export
+    # Largest page image of an exported report, in bytes (262144-10485760). Default 2097152.
+    ANALYTICS_REPORT_MAX_PAGE_BYTES: ""
+    # Largest report PDF, in bytes (1048576-52428800). Default 10485760.
+    ANALYTICS_REPORT_MAX_PDF_BYTES: ""
+    # Report mails one user may send an hour (1-1000). Default 20.
+    ANALYTICS_REPORT_SENDS_PER_HOUR: ""
+    # Report PDF requests per address and minute (1-600). Default 20.
+    ANALYTICS_REPORT_PDF_PER_MINUTE: ""
+    # Report mail requests per address and minute (1-600). Default 5.
+    ANALYTICS_REPORT_EMAILS_PER_MINUTE: ""
+
+    # AI assistant
+    # Assistant requests one organization may send within the window below (1-100000). Default 100.
+    LLM_DEFAULT_RATE_LIMIT: ""
+    # That window, in ms (1000-3600000). Default 60000.
+    LLM_RATE_LIMIT_WINDOW_MS: ""
+    # Time to collect the records for an answer, in ms (1000-60000). Default 5000.
+    LLM_CONTEXT_TIMEOUT_MS: ""
+    # Time the audit trail may take of that, in ms (keep below it) (500-60000). Default 3000.
+    LLM_CONTEXT_ACTIVITY_TIMEOUT_MS: ""
+    # Characters read from one attached file (500-100000). Default 6000.
+    LLM_DOCUMENT_MAX_FILE_CHARS: ""
+    # Characters read from all files of one record (1000-500000). Default 20000.
+    LLM_DOCUMENT_MAX_TOTAL_CHARS: ""
+    # Time to read the files of one record, in ms (500-60000). Default 4000.
+    LLM_DOCUMENT_TIME_BUDGET_MS: ""
+    # Numbered facts of the record being edited (1-500). Default 60.
+    LLM_FACTS_MAX_SOURCES: ""
+    # Characters of those facts (1000-100000). Default 8000.
+    LLM_FACTS_MAX_CHARS: ""
+    # Characters of its attached files among them (1000-100000). Default 8000.
+    LLM_FACTS_MAX_DOCUMENT_CHARS: ""
+    # Characters of one quotable piece of a file (100-4000). Default 800.
+    LLM_FACTS_CHUNK_CHARS: ""
+    # Characters of one text value in the prompt (100-10000). Default 500.
+    LLM_PROMPT_MAX_TEXT_CHARS: ""
+    # Characters of all data in the prompt (1000-200000). Default 10000.
+    LLM_PROMPT_MAX_DATA_CHARS: ""
+    # Findings or added facts of one text review (1-100). Default 20.
+    LLM_INSIGHT_MAX_ITEMS: ""
+    # Characters of one stored text given to the assistant (100-20000). Default 800.
+    LLM_TOOL_MAX_TEXT_CHARS: ""
+    # Days of records the assistant reads at least (1-366). Default 30.
+    LLM_TOOL_LOOKBACK_DAYS: ""
+    # Values listed per breakdown; the rest are added up (1-100). Default 15.
+    LLM_TOOL_MAX_GROUPS: ""
+    # Table rows of a report given to the assistant (1-200). Default 15.
+    LLM_TOOL_REPORT_ROWS: ""
+    # Rows per list in the assistant's context of the home page (1-100). Default 8.
+    LLM_TOOL_HOME_ROWS: ""
+    # Self-service articles that answer one question (1-50). Default 8.
+    LLM_TOOL_MAX_ARTICLES: ""
+    # Articles given when no question matches (1-50). Default 10.
+    LLM_TOOL_DEFAULT_ARTICLES: ""
+    # Time an Ollama request may take, in ms (1000-600000). Default 60000.
+    LLM_OLLAMA_TIMEOUT_MS: ""
+    # Time Ollama may take for a whole answer, in ms (10000-3600000). Default 300000.
+    LLM_OLLAMA_ANSWER_TIMEOUT_MS: ""
+
+    # Chat
+    # How often messages past their retention are deleted, in ms (60000-86400000). Default 3600000.
+    CHAT_PURGE_EVERY_MS: ""
+    # Retention of an organization that chose none: 30, 90, 180 or 365. Lowering it deletes older messages (30-365). Default 90.
+    CHAT_DEFAULT_RETENTION_DAYS: ""
+    # A member counts as present this long after their last request, in ms (10000-600000). Default 30000.
+    CHAT_PRESENT_MS: ""
+    # Conversation list requests per user and minute (12-10000). Default 120.
+    CHAT_LIST_PER_MINUTE: ""
+    # Conversation reads per user and minute (12-10000). Default 240.
+    CHAT_READS_PER_MINUTE: ""
+    # Message searches per user and minute (1-10000). Default 60.
+    CHAT_SEARCH_PER_MINUTE: ""
+    # Channels a user may create a minute (1-10000). Default 10.
+    CHAT_CHANNELS_PER_MINUTE: ""
+    # Direct chats a user may open a minute (1-10000). Default 30.
+    CHAT_DIRECT_PER_MINUTE: ""
+    # Messages a user may send a minute (1-10000). Default 60.
+    CHAT_MESSAGES_PER_MINUTE: ""
+    # Files a user may send a minute (1-10000). Default 20.
+    CHAT_FILES_PER_MINUTE: ""
+    # File downloads per user and minute (1-10000). Default 120.
+    CHAT_DOWNLOADS_PER_MINUTE: ""
+    # Reactions per user and minute (1-10000). Default 60.
+    CHAT_REACTIONS_PER_MINUTE: ""
+
+    # Meetings, recordings and transcripts
+    # How often waiting audio is sent to the speech service, in ms (1000-3600000). Default 10000.
+    MEETING_TRANSCRIPTION_EVERY_MS: ""
+    # Audio parts transcribed per run (1-200). Default 20.
+    MEETING_TRANSCRIPTION_PARTS_PER_RUN: ""
+    # Parts one organization may send a day through the platform's speech service (1-100000). Default 300.
+    MEETING_TRANSCRIPTION_SHARED_PARTS_PER_DAY: ""
+    # First wait before a failed part is tried again, growing with each try (1-86400). Default 120.
+    MEETING_TRANSCRIPTION_RETRY_SECONDS: ""
+    # Tries to transcribe one part (1-20). Default 3.
+    MEETING_TRANSCRIPTION_MAX_ATTEMPTS: ""
+    # How often a worker renews its hold on a part, in ms (1000-60000). Default 30000.
+    MEETING_TRANSCRIPTION_HOLD_MS: ""
+    # Shortest time the speech service gets for one part (30-86400). Default 600.
+    MEETING_SPEECH_MIN_WAIT_SECONDS: ""
+    # Longest time it gets; not below the shortest (30-86400). Default 7200.
+    MEETING_SPEECH_MAX_WAIT_SECONDS: ""
+    # Recordings of one meeting (1-200). Default 20.
+    MEETING_MAX_RECORDINGS: ""
+    # Parts of one recording (the browser makes one every 5 minutes) (12-2000). Default 200.
+    MEETING_MAX_RECORDING_PARTS: ""
+    # Longest audio of one part, in seconds (600-86400). Default 21600.
+    MEETING_MAX_PART_SECONDS: ""
+    # Records one set of minutes may be linked to (1-500). Default 100.
+    MEETING_MAX_LINKED_RECORDS: ""
+    # Audio part uploads per address and minute (1-10000). Default 30.
+    MEETING_RECORDING_PARTS_PER_MINUTE: ""
+    # Characters of transcript read in one request (2000-200000). Default 40000.
+    MEETING_SUMMARY_CHUNK_CHARS: ""
+    # Such pieces read at most; the rest is left out and the reader is told (1-50). Default 8.
+    MEETING_SUMMARY_MAX_CHUNKS: ""
+    # Entries per list of proposed minutes (1-200). Default 50.
+    MEETING_SUMMARY_MAX_ITEMS: ""
+    # Pieces read side by side (1-16). Default 3.
+    MEETING_SUMMARY_PARALLEL: ""
+    # Tries when the answer cannot be read (1-5). Default 2.
+    MEETING_SUMMARY_TRIES: ""
+    # Unconfirmed values listed for checking (1-500). Default 30.
+    MEETING_SUMMARY_MAX_UNSUPPORTED: ""
+    # People one set of minutes is mailed to (1-200). Default 50.
+    MEETING_MAIL_MAX_RECIPIENTS: ""
+    # Minutes one user may mail an hour (1-1000). Default 20.
+    MEETING_MAIL_SENDS_PER_HOUR: ""
+
+    # Data retention
+    # Days offered for a retention policy nobody set yet (30-3650). Default 90.
+    RETENTION_DEFAULT_DAYS: ""
+    # Hour of the daily archiving, server time (0-23). Default 2.
+    RETENTION_ARCHIVE_HOUR: ""
+    # Records moved into one archive file (1-5000). Default 200.
+    RETENTION_ARCHIVE_BATCH: ""
+    # Archive files written per run and data class (1-1000). Default 50.
+    RETENTION_ARCHIVE_MAX_BATCHES: ""
+
+    # CMDB import
+    # Rows of one CSV import of configuration items (1-5000). Default 500.
+    CMDB_IMPORT_MAX_ROWS: ""
+
 frontend:
   enabled: true
   name: tfo-itsm-viz
