@@ -199,6 +199,9 @@ backend:
     UPLOAD_MAX_DOCUMENT_MB: ""
     UPLOAD_MAX_IMPORT_MB: ""
     UPLOAD_MAX_FILES: ""
+    # Folder for recordings and for attachments without a bucket. Keep empty: /app/storage
+    # is an emptyDir in this chart, so files stored there are lost with the pod.
+    LOCAL_STORAGE_PATH: ""
 
     INCIDENT_AUTO_OPEN_LIMIT: "20"
     INCIDENT_AUTO_OPEN_WINDOW_MINUTES: "10"
@@ -217,6 +220,10 @@ backend:
     TELEMETRYFLOW_AI_PROVIDER: ""
     TELEMETRYFLOW_AI_MODEL: ""
     TELEMETRYFLOW_AI_BASE_URL: ""
+    # Speech service for meeting recordings (OpenAI-compatible); empty = none.
+    # Its key is secrets.data.TELEMETRYFLOW_SPEECH_API_KEY.
+    TELEMETRYFLOW_SPEECH_BASE_URL: ""
+    TELEMETRYFLOW_SPEECH_MODEL: ""
 
     LOGGER_TYPE: "winston"
     LOG_LEVEL: "info"
@@ -315,10 +322,14 @@ frontend:
   # Browser-visible runtime settings (runtime-config.js). Never put secrets here.
   # Empty values keep the built-in defaults.
   env:
+    # Container time zone (nginx log times).
+    TZ: "UTC"
     TELEMETRYFLOW_LIMIT_DATA: ""
     TELEMETRYFLOW_LIMIT_DATA_MAX: ""
     TELEMETRYFLOW_THEME_MODE: ""
     TELEMETRYFLOW_COLOR_THEME: ""
+    TELEMETRYFLOW_COLOR_THEME_DARK: ""
+    TELEMETRYFLOW_COLOR_THEME_LIGHT: ""
     TELEMETRYFLOW_LINK_TERMS: ""
     TELEMETRYFLOW_LINK_PRIVACY: ""
 
@@ -486,11 +497,19 @@ secrets:
     TICKET_FINGERPRINT_KEY: "<CHANGE_ME>"
     # 12+ characters, or the default users are not created.
     SEED_DEFAULT_PASSWORD: "<CHANGE_ME>"
+    # "true" seeds the documented per-role logins: public demonstrations only.
+    SEED_DOCUMENTED_PASSWORDS: "false"
     OBJECT_STORAGE_ACCESS_KEY_ID: "<CHANGE_ME>"
     OBJECT_STORAGE_SECRET_ACCESS_KEY: "<CHANGE_ME>"
     SMTP_USER: ""
     SMTP_PASSWORD: ""
     TELEMETRYFLOW_AI_API_KEY: ""
+    TELEMETRYFLOW_SPEECH_API_KEY: ""
+    # Core seed: id (tfk_...) and secret (tfs_...) of the TDID system API key for
+    # TFO-Agent and TFO-Collector. Empty = the development values in the source code,
+    # which are public: set both before the first install of any real installation.
+    TELEMETRYFLOW_API_KEY_ID: ""
+    TELEMETRYFLOW_API_KEY_SECRET: ""
     # Both set = BullMQ board at /admin/queues; either empty = not mounted.
     BULL_BOARD_USER: ""
     BULL_BOARD_PASSWORD: ""

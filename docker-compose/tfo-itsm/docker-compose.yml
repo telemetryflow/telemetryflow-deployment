@@ -110,12 +110,18 @@ x-backend-env: &backend-env
   SSO_ENABLED: ${SSO_ENABLED:-false}
   SSO_LOGIN_PROVIDER_IDS: ${SSO_LOGIN_PROVIDER_IDS:-}
 
-  # S3-compatible storage for attachments. Without a bucket, attaching files is refused.
+  # S3-compatible storage for attachments. Without a bucket, files go to LOCAL_STORAGE_PATH.
   # TelemetryFlow's own AI provider, for organizations without a key of their own (all empty = none)
   TELEMETRYFLOW_AI_PROVIDER: ${TELEMETRYFLOW_AI_PROVIDER:-}
   TELEMETRYFLOW_AI_MODEL: ${TELEMETRYFLOW_AI_MODEL:-}
   TELEMETRYFLOW_AI_API_KEY: ${TELEMETRYFLOW_AI_API_KEY:-}
   TELEMETRYFLOW_AI_BASE_URL: ${TELEMETRYFLOW_AI_BASE_URL:-}
+  # Speech service for meeting recordings, for organizations without their own (all empty = none)
+  TELEMETRYFLOW_SPEECH_BASE_URL: ${TELEMETRYFLOW_SPEECH_BASE_URL:-}
+  TELEMETRYFLOW_SPEECH_MODEL: ${TELEMETRYFLOW_SPEECH_MODEL:-}
+  TELEMETRYFLOW_SPEECH_API_KEY: ${TELEMETRYFLOW_SPEECH_API_KEY:-}
+  # Files on this server, for recordings and for attachments without a bucket
+  LOCAL_STORAGE_PATH: ${LOCAL_STORAGE_PATH:-/app/storage/files}
   OBJECT_STORAGE_ENDPOINT: ${OBJECT_STORAGE_ENDPOINT:-}
   OBJECT_STORAGE_REGION: ${OBJECT_STORAGE_REGION:-us-east-1}
   OBJECT_STORAGE_BUCKET: ${OBJECT_STORAGE_BUCKET:-}
