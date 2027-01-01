@@ -506,8 +506,8 @@ secrets:
     TELEMETRYFLOW_AI_API_KEY: ""
     TELEMETRYFLOW_SPEECH_API_KEY: ""
     # Core seed: id (tfk_...) and secret (tfs_...) of the TDID system API key for
-    # TFO-Agent and TFO-Collector. Empty = the development values in the source code,
-    # which are public: set both before the first install of any real installation.
+    # TFO-Agent and TFO-Collector; generate-itsm-env.sh makes a pair. Empty = no system
+    # key (images built before 2027-01-01 seed the public development pair instead).
     TELEMETRYFLOW_API_KEY_ID: ""
     TELEMETRYFLOW_API_KEY_SECRET: ""
     # Both set = BullMQ board at /admin/queues; either empty = not mounted.

@@ -45,6 +45,9 @@ secrets:
     ITSM_ENCRYPTION_KEY: "$(key)"
     TICKET_FINGERPRINT_KEY: "$(key)"
     SEED_DEFAULT_PASSWORD: "$(short)"
+    # System API key of TFO-Agent and TFO-Collector: give them this pair.
+    TELEMETRYFLOW_API_KEY_ID: "tfk_$(openssl rand -hex 16)"
+    TELEMETRYFLOW_API_KEY_SECRET: "tfs_$(openssl rand -hex 32)"
     OBJECT_STORAGE_ACCESS_KEY_ID: "$(short)"
     OBJECT_STORAGE_SECRET_ACCESS_KEY: "$(key)"
 YAML

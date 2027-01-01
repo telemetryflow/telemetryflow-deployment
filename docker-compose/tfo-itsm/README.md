@@ -27,8 +27,8 @@ Sign in as `administrator.telemetryflow@telemetryflow.id` with
 `SEED_DEFAULT_PASSWORD` (12+ characters) and change it when asked.
 
 Before that first seed, also set `TELEMETRYFLOW_API_KEY_ID` and
-`TELEMETRYFLOW_API_KEY_SECRET`. Empty seeds the development key from the source code,
-which is public.
+`TELEMETRYFLOW_API_KEY_SECRET`. Empty seeds no system key. Images built before 2027-01-01
+seed the development key from the source code instead, which is public.
 
 `<env>` is `demo`, `staging`, `production`, `eks-staging` or `eks-production`;
 the files mirror the Helm overlays (URL, registry, log level).
