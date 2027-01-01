@@ -234,6 +234,497 @@ backend:
     OTEL_SERVICE_NAME: "telemetryflow-itsm"
     OTEL_EXPORTER_OTLP_ENDPOINT: ""
 
+    # Limits, intervals and retention. Whole numbers as strings; "" keeps the default.
+    # A value outside the range stops the backend.
+
+    # Web requests and global throttle
+    # Largest JSON or form request body, in MB (the nginx limit must allow it too) (1-10). Default 1.
+    HTTP_MAX_BODY_MB: ""
+    # Largest alert batch, in MB (also limited by nginx) (1-10). Default 2.
+    ALERT_INTAKE_MAX_BODY_MB: ""
+    # Largest assistant request with its images, in MB (also limited by nginx) (1-25). Default 10.
+    LLM_CHAT_MAX_BODY_MB: ""
+    # Largest vulnerability file request, in MB (also limited by nginx) (1-25). Default 6.
+    CMDB_CVE_IMPORT_MAX_BODY_MB: ""
+    # Window of the global request limit, in ms. Default 60000.
+    THROTTLE_TTL: ""
+    # Requests one address may send within that window. Default 100.
+    THROTTLE_LIMIT: ""
+
+    # Cache, datastore clients and outbound requests
+    # Seconds an entry stays in the in-memory cache (1-3600). Default 60.
+    CACHE_L1_TTL: ""
+    # Entries the in-memory cache holds (10-1000000). Default 1000.
+    CACHE_L1_MAX_SIZE: ""
+    # How often expired entries leave the in-memory cache, in ms (1000-600000). Default 30000.
+    CACHE_L1_CLEANUP_EVERY_MS: ""
+    # Seconds a value read from Valkey stays in memory (1-3600). Default 60.
+    CACHE_L1_BACKFILL_TTL: ""
+    # Seconds an entry stays in Valkey (1-604800). Default 1800.
+    CACHE_L2_TTL: ""
+    # Keys asked for per scan step when entries are cleared (10-10000). Default 100.
+    CACHE_SCAN_BATCH: ""
+    # Time to connect to the cache, in ms (100-60000). Default 5000.
+    VALKEY_CONNECT_TIMEOUT: ""
+    # Time one cache command may take, in ms (100-60000). Default 3000.
+    VALKEY_COMMAND_TIMEOUT: ""
+    # Time the sign-in store takes to connect, in ms (100-60000). Default 10000.
+    AUTH_VALKEY_CONNECT_TIMEOUT: ""
+    # Time one of its commands may take, in ms (100-60000). Default 5000.
+    AUTH_VALKEY_COMMAND_TIMEOUT: ""
+    # Seconds one ClickHouse request may take (1-3600). Default 120.
+    CLICKHOUSE_REQUEST_TIMEOUT: ""
+    # Open ClickHouse connections (1-1000). Default 10.
+    CLICKHOUSE_MAX_CONNECTIONS: ""
+    # Idle time of a kept ClickHouse connection, in ms; keep below the server's (100-60000). Default 2500.
+    CH_KEEPALIVE_IDLE_TTL_MS: ""
+    # Log lines written to ClickHouse at once. Default 50.
+    CLICKHOUSE_LOGS_BATCH_SIZE: ""
+    # How often buffered log lines are written, in ms. Default 5000.
+    CLICKHOUSE_LOGS_FLUSH_INTERVAL: ""
+    # How long a resolved secret is kept, in ms. Default 300000.
+    SECRETS_CACHE_TTL_MS: ""
+    # Largest answer read from a tenant-chosen host, in bytes (65536-52428800). Default 10485760.
+    OUTBOUND_MAX_RESPONSE_BYTES: ""
+    # Organizations a scheduled job works on side by side (1-100). Default 10.
+    PER_ORGANIZATION_CONCURRENCY: ""
+    # How often the backend sends its own metrics, in ms (1000-3600000). Default 60000.
+    OTEL_METRIC_EXPORT_INTERVAL: ""
+
+    # Queues
+    # Domain event jobs run side by side. Default 5.
+    QUEUE_EVENTS_CONCURRENCY: ""
+    # Notification jobs run side by side. Default 3.
+    QUEUE_NOTIFICATIONS_CONCURRENCY: ""
+    # Default tries of a job (1-20). Default 3.
+    QUEUE_JOB_ATTEMPTS: ""
+    # Default first wait before a retry, in ms (100-600000). Default 1000.
+    QUEUE_BACKOFF_MS: ""
+    # Default finished jobs kept (0-10000). Default 100.
+    QUEUE_KEEP_COMPLETED: ""
+    # Default seconds a finished job is kept (60-604800). Default 3600.
+    QUEUE_KEEP_COMPLETED_SECONDS: ""
+    # Default failed jobs kept (0-10000). Default 50.
+    QUEUE_KEEP_FAILED: ""
+    # Default seconds a failed job is kept (60-2592000). Default 86400.
+    QUEUE_KEEP_FAILED_SECONDS: ""
+    # Jobs a worker starts within one window (1-10000). Default 100.
+    QUEUE_RATE_LIMIT_MAX: ""
+    # That window, in ms (100-60000). Default 1000.
+    QUEUE_RATE_LIMIT_WINDOW_MS: ""
+    # Tries of a domain event job (1-20). Default 5.
+    QUEUE_EVENTS_ATTEMPTS: ""
+    # First wait before its retry, in ms (100-600000). Default 1000.
+    QUEUE_EVENTS_BACKOFF_MS: ""
+    # Finished domain event jobs kept (0-10000). Default 200.
+    QUEUE_EVENTS_KEEP_COMPLETED: ""
+    # Seconds a finished one is kept (60-604800). Default 1800.
+    QUEUE_EVENTS_KEEP_COMPLETED_SECONDS: ""
+    # Failed domain event jobs kept (0-10000). Default 100.
+    QUEUE_EVENTS_KEEP_FAILED: ""
+    # Seconds a failed one is kept (60-2592000). Default 86400.
+    QUEUE_EVENTS_KEEP_FAILED_SECONDS: ""
+    # Tries of a notification job (1-20). Default 5.
+    QUEUE_NOTIFICATIONS_ATTEMPTS: ""
+    # First wait before its retry, in ms (100-600000). Default 2000.
+    QUEUE_NOTIFICATIONS_BACKOFF_MS: ""
+    # Finished notification jobs kept (0-10000). Default 200.
+    QUEUE_NOTIFICATIONS_KEEP_COMPLETED: ""
+    # Seconds a finished one is kept (60-604800). Default 86400.
+    QUEUE_NOTIFICATIONS_KEEP_COMPLETED_SECONDS: ""
+    # Failed notification jobs kept (0-10000). Default 100.
+    QUEUE_NOTIFICATIONS_KEEP_FAILED: ""
+    # Seconds a failed one is kept (60-2592000). Default 604800.
+    QUEUE_NOTIFICATIONS_KEEP_FAILED_SECONDS: ""
+    # Minutes between trims of the dead-letter queue (1-59). Default 1.
+    QUEUE_MAINTENANCE_EVERY_MINUTES: ""
+    # Age at which a dead-letter job is removed, in ms. Default 21600000.
+    QUEUE_DLQ_MAX_AGE_MS: ""
+    # Dead-letter jobs removed per trim. Default 5000.
+    QUEUE_DLQ_TRIM_LIMIT: ""
+    # Dead-letter jobs kept at most. Default 500.
+    QUEUE_DLQ_MAX_JOBS: ""
+
+    # Sign-in and sign-up
+    # Sign-in requests per address and minute (1-100). Default 10.
+    AUTH_LOGIN_PER_MINUTE: ""
+    # Sign-in attempts per address within the window below (1-50). Default 5.
+    AUTH_LOGIN_ATTEMPTS_PER_WINDOW: ""
+    # That window, in ms (60000-86400000). Default 900000.
+    AUTH_LOGIN_WINDOW_MS: ""
+    # Wrong passwords before an account is locked (3-20). Default 5.
+    AUTH_MAX_FAILED_LOGINS: ""
+    # How long it stays locked (5-1440). Default 30.
+    AUTH_LOCKOUT_MINUTES: ""
+    # Second-factor requests per address and minute (1-100). Default 10.
+    AUTH_MFA_PER_MINUTE: ""
+    # Second-factor attempts per address within the window below (1-20). Default 5.
+    AUTH_MFA_ATTEMPTS_PER_WINDOW: ""
+    # That window, in ms (60000-86400000). Default 900000.
+    AUTH_MFA_WINDOW_MS: ""
+    # Wrong codes before the account is locked for MFA (3-10). Default 5.
+    AUTH_MFA_MAX_FAILURES: ""
+    # How long it stays locked (5-1440). Default 15.
+    AUTH_MFA_LOCKOUT_MINUTES: ""
+    # Time to enter the second factor (60-900). Default 300.
+    AUTH_MFA_SESSION_SECONDS: ""
+    # Time to finish an MFA setup (1-60). Default 10.
+    AUTH_MFA_SETUP_MINUTES: ""
+    # Token refreshes per address and minute (1-600). Default 30.
+    AUTH_REFRESH_PER_MINUTE: ""
+    # Seconds a refresh session is kept (3600-7776000). Default 604800.
+    AUTH_REFRESH_SESSION_TTL_SECONDS: ""
+    # Days a session record lasts (1-90). Default 7.
+    AUTH_SESSION_DAYS: ""
+    # The same with "remember me" (1-365). Default 30.
+    AUTH_SESSION_REMEMBER_DAYS: ""
+    # Days after which an unused device counts as inactive (7-730). Default 90.
+    AUTH_INACTIVE_DEVICE_DAYS: ""
+    # Time to come back from an SSO provider (1-30). Default 10.
+    AUTH_OAUTH_STATE_MINUTES: ""
+    # Verification mails re-sent per address and minute (1-60). Default 5.
+    AUTH_VERIFY_RESEND_PER_MINUTE: ""
+    # Verification token or code tries per minute (1-60). Default 10.
+    AUTH_EMAIL_VERIFY_PER_MINUTE: ""
+    # Wrong verification codes before a new one is needed (1-10). Default 5.
+    AUTH_EMAIL_CODE_MAX_ATTEMPTS: ""
+    # Hours an email verification link works (1-72). Default 24.
+    AUTH_EMAIL_VERIFICATION_HOURS: ""
+    # Password reset requests per address and minute (1-60). Default 5.
+    AUTH_PASSWORD_RESET_PER_MINUTE: ""
+    # Password reset mails per account and hour (1-20). Default 3.
+    AUTH_PASSWORD_RESET_PER_HOUR: ""
+    # Hours a password reset link works (1-24). Default 1.
+    AUTH_PASSWORD_RESET_TOKEN_HOURS: ""
+    # Password reminders per account and day (1-20). Default 3.
+    AUTH_PASSWORD_REMINDER_PER_DAY: ""
+    # Reset token checks and redemptions per minute (1-100). Default 10.
+    AUTH_TOKEN_REDEEM_PER_MINUTE: ""
+    # Sign-up requests per address and hour (1-100). Default 5.
+    AUTH_SIGNUP_PER_HOUR: ""
+    # Sign-up confirmations per address and minute (1-100). Default 10.
+    AUTH_SIGNUP_VERIFY_PER_MINUTE: ""
+    # Sign-up mails to one address per hour (1-10). Default 3.
+    AUTH_SIGNUP_MAILS_PER_ADDRESS_PER_HOUR: ""
+    # Sign-up requests waiting at once (10-10000). Default 1000.
+    AUTH_SIGNUP_MAX_PENDING: ""
+    # Sign-up requests from one source per day (1-500). Default 20.
+    AUTH_SIGNUP_REQUESTS_PER_SOURCE_PER_DAY: ""
+    # Avatar uploads per minute (1-60). Default 10.
+    AUTH_AVATAR_UPLOADS_PER_MINUTE: ""
+    # Recovery email changes per minute (1-60). Default 5.
+    AUTH_RECOVERY_EMAIL_PER_MINUTE: ""
+
+    # Mail, tenants and API keys
+    # Tries to send a system mail (1-10). Default 3.
+    SMTP_MAX_RETRIES: ""
+    # Wait before the next try, growing with each one, in ms (100-60000). Default 1000.
+    SMTP_RETRY_DELAY_MS: ""
+    # Recipients of one mail of a self-signed-up organization (1-50). Default 10.
+    TENANT_MAIL_MAX_RECIPIENTS: ""
+    # Mails such an organization sends per day through the platform (1-10000). Default 100.
+    TENANT_MAIL_PER_DAY: ""
+    # Its verification mails to one address per hour (1-10). Default 3.
+    TENANT_VERIFY_PER_ADDRESS_PER_HOUR: ""
+    # Its verification mails per day (1-500). Default 20.
+    TENANT_VERIFY_PER_DAY: ""
+    # Users it may try to add per day (1-500). Default 30.
+    TENANT_NEW_USERS_PER_DAY: ""
+    # Ingestion requests per API key and minute, for keys without their own limit (production) (1-100000). Default 100.
+    API_KEY_RATE_LIMIT_PER_MINUTE: ""
+    # The same outside production, for every key (1-1000000). Default 1000.
+    API_KEY_RATE_LIMIT_NON_PRODUCTION: ""
+
+    # Audit log and IAM
+    # Events held in memory while ClickHouse is away (100-100000). Default 5000.
+    AUDIT_MEMORY_BUFFER_MAX: ""
+    # How long a filtered total is reused, in ms (1000-600000). Default 30000.
+    AUDIT_COUNT_CACHE_TTL_MS: ""
+    # Time to add user names to audit rows, in ms (500-60000). Default 5000.
+    AUDIT_ENRICHMENT_TIMEOUT_MS: ""
+    # Seconds organization lists are cached (1-86400). Default 300.
+    IAM_ORGANIZATIONS_CACHE_TTL: ""
+    # Seconds role lists are cached (1-86400). Default 300.
+    IAM_ROLES_CACHE_TTL: ""
+    # Seconds permission lists are cached (1-86400). Default 600.
+    IAM_PERMISSIONS_CACHE_TTL: ""
+
+    # Attachments and documents
+    # Record attachment uploads per minute (1-600). Default 30.
+    ATTACHMENT_UPLOADS_PER_MINUTE: ""
+    # Uploads one user may hold without saving (1-200). Default 40.
+    ATTACHMENT_MAX_STAGED: ""
+    # Days after which unsaved uploads are removed (1-365). Default 30.
+    ATTACHMENT_STAGED_DAYS: ""
+    # Hour of the daily cleanup of unsaved uploads, server time (0-23). Default 4.
+    ATTACHMENT_CLEANUP_HOUR: ""
+    # Files an uploaded archive may hold (1-10000). Default 2000.
+    UPLOAD_ARCHIVE_MAX_ENTRIES: ""
+    # What it may unpack to, in MB (1-500). Default 100.
+    UPLOAD_ARCHIVE_MAX_UNPACKED_MB: ""
+    # Document imports per minute (1-600). Default 20.
+    DOCUMENT_IMPORTS_PER_MINUTE: ""
+    # Unpacked size of an imported document, in bytes (1048576-104857600). Default 31457280.
+    DOCUMENT_IMPORT_MAX_UNZIPPED_BYTES: ""
+    # Parts an imported document may have (100-10000). Default 2000.
+    DOCUMENT_IMPORT_MAX_ZIP_ENTRIES: ""
+    # Unpacked bytes read from a file for the assistant (1048576-104857600). Default 20971520.
+    DOCUMENT_EXTRACT_MAX_UNZIPPED_BYTES: ""
+    # Parts such a file may have (100-10000). Default 2000.
+    DOCUMENT_EXTRACT_MAX_ZIP_ENTRIES: ""
+    # Largest RTF file read (65536-10485760). Default 2097152.
+    DOCUMENT_EXTRACT_MAX_RTF_BYTES: ""
+    # PDF pages read (1-500). Default 50.
+    DOCUMENT_EXTRACT_MAX_PDF_PAGES: ""
+
+    # Alerting
+    # Minutes between runs of the ITSM checks (1-59). Default 10.
+    ALERT_TRIGGER_EVERY_MINUTES: ""
+    # Alerts one rule raises per run (1-1000). Default 50.
+    ALERT_TRIGGER_MAX_RAISED_PER_RUN: ""
+    # Alert deliveries per address and minute (1-6000). Default 600.
+    ALERT_INTAKE_PER_MINUTE: ""
+    # Age beyond which a reported start time is not taken over, in ms (3600000-604800000). Default 86400000.
+    ALERT_INTAKE_MAX_AGE_MS: ""
+    # Accepted clock difference of a sender, in ms (1000-3600000). Default 300000.
+    ALERT_INTAKE_CLOCK_SKEW_MS: ""
+    # Tries to store an alert that collides (1-10). Default 3.
+    ALERT_INTAKE_MAX_ATTEMPTS: ""
+    # Closer redeliveries add no point to the trend, in ms (1000-3600000). Default 60000.
+    ALERT_SAMPLE_MIN_GAP_MS: ""
+    # Alerts in one delivery (1-1000). Default 100.
+    ALERT_WEBHOOK_MAX_ALERTS: ""
+    # Labels of one alert (10-500). Default 100.
+    ALERT_LABELS_MAX_ENTRIES: ""
+    # Characters of one label value (256-16384). Default 4096.
+    ALERT_LABEL_MAX_VALUE_CHARS: ""
+    # Values kept for an alert's trend (2-1000). Default 60.
+    ALERT_VALUE_HISTORY_MAX: ""
+    # Items or runbooks a rule may link (1-100). Default 20.
+    ALERT_ROUTING_MAX_RECORD_LINKS: ""
+    # Seconds the alert list is cached (1-600). Default 30.
+    ALERT_INSTANCES_CACHE_TTL: ""
+    # How long user names are kept, in ms (1000-3600000). Default 60000.
+    ALERT_USER_LABEL_CACHE_TTL_MS: ""
+    # Users whose names are loaded at once (1-5000). Default 200.
+    ALERT_USER_LABEL_MAX_IDS: ""
+    # Channel test sends per user within the window below (1-60). Default 5.
+    ALERT_CHANNEL_TEST_LIMIT: ""
+    # That window, in ms (10000-3600000). Default 60000.
+    ALERT_CHANNEL_TEST_WINDOW_MS: ""
+    # Wait before a webhook retry, growing with each one, in ms (100-60000). Default 1000.
+    ALERT_WEBHOOK_RETRY_DELAY_MS: ""
+    # Same notification is not repeated within this time, in ms. Default 300000.
+    ALERT_NOTIFICATION_DEDUP_WINDOW_MS: ""
+    # Snapshot redraws per minute (1-600). Default 10.
+    ALERT_SNAPSHOT_REGENERATE_PER_MINUTE: ""
+    # Days an alert snapshot is kept. Default 30.
+    ALERT_SNAPSHOT_RETENTION_DAYS: ""
+    # Hour of the daily snapshot cleanup, server time (0-23). Default 3.
+    ALERT_SNAPSHOT_CLEANUP_HOUR: ""
+
+    # Notifications
+    # Deliveries one list returns (1-2000). Default 200.
+    NOTIFICATION_DELIVERIES_MAX_ROWS: ""
+    # Same notification is not sent again within this time, in ms (1000-86400000). Default 300000.
+    NOTIFICATION_DEDUP_WINDOW_MS: ""
+    # Time a notification webhook may take, in ms (1000-120000). Default 30000.
+    NOTIFICATION_WEBHOOK_TIMEOUT_MS: ""
+
+    # Incidents, changes, escalation and SLA
+    # Incident attachment uploads per minute (1-600). Default 20.
+    INCIDENT_UPLOADS_PER_MINUTE: ""
+    # Alerts shown on an incident (10-1000). Default 100.
+    INCIDENT_MAX_LISTED_ALERTS: ""
+    # Minutes between due date checks (1-59). Default 1.
+    TICKET_DUE_EVERY_MINUTES: ""
+    # Tickets listed as due (1-200). Default 20.
+    TICKET_DUE_MAX_LISTED: ""
+    # A due date missed longer ago is not announced, in ms (3600000-604800000). Default 86400000.
+    TICKET_DUE_LATEST_NOTICE_MS: ""
+    # How often queued ticket mail is sent, in ms (1000-3600000). Default 20000.
+    TICKET_MAIL_EVERY_MS: ""
+    # Queued entries taken per run (1-1000). Default 200.
+    TICKET_MAIL_BATCH: ""
+    # Tries of a ticket or change task mail (1-10). Default 3.
+    TICKET_MAIL_MAX_ATTEMPTS: ""
+    # Days sent entries are kept (1-90). Default 7.
+    TICKET_MAIL_KEEP_DAYS: ""
+    # Tickets given a fingerprint per run (1-5000). Default 500.
+    TICKET_FINGERPRINT_BATCH: ""
+    # How often change task mail is sent, in ms (1000-240000). Default 20000.
+    CHANGE_TASK_MAIL_EVERY_MS: ""
+    # Queued change task mails taken per run (1-1000). Default 100.
+    CHANGE_TASK_MAIL_BATCH: ""
+    # Changes one list returns (50-5000). Default 500.
+    CHANGE_LIST_MAX_ROWS: ""
+    # Hits a change search returns unless asked otherwise (1-100). Default 20.
+    CHANGE_SEARCH_DEFAULT_HITS: ""
+    # Seconds between escalation runs (1-59). Default 5.
+    ESCALATION_EVERY_SECONDS: ""
+    # Older tickets are no longer escalated, in ms (3600000-604800000). Default 86400000.
+    ESCALATION_MAX_AGE_MS: ""
+    # At-risk tickets listed (1-500). Default 50.
+    SLA_MAX_AT_RISK: ""
+
+    # Integrations, ticket intake and deployments
+    # Seconds between outbound sync runs (1-59). Default 10.
+    INTEGRATION_SYNC_EVERY_SECONDS: ""
+    # Jobs taken per run (1-500). Default 50.
+    INTEGRATION_SYNC_BATCH: ""
+    # Tries of an outbound job (1-20). Default 6.
+    INTEGRATION_MAX_ATTEMPTS: ""
+    # First wait before a retry, doubling, in ms (1000-3600000). Default 60000.
+    INTEGRATION_BACKOFF_MS: ""
+    # After this a run hands unstarted jobs back, in ms (5000-600000). Default 60000.
+    INTEGRATION_TICK_BUDGET_MS: ""
+    # Time a call to another system may take, in ms (1000-60000). Default 10000.
+    INTEGRATION_TIMEOUT_MS: ""
+    # Time to connect to an integration's mail server, in ms (1000-120000). Default 10000.
+    INTEGRATION_SMTP_CONNECT_TIMEOUT_MS: ""
+    # Silence after which that connection is dropped, in ms (1000-120000). Default 20000.
+    INTEGRATION_SMTP_SOCKET_TIMEOUT_MS: ""
+    # Days the integration log is kept (1-730). Default 90.
+    INTEGRATION_RETENTION_DAYS: ""
+    # Hour of its daily cleanup, server time (0-23). Default 3.
+    INTEGRATION_CLEANUP_HOUR: ""
+    # Inbound deliveries per address and minute (1-6000). Default 300.
+    INTEGRATION_INBOUND_PER_MINUTE: ""
+    # Ticket intake requests per address and minute (1-6000). Default 600.
+    INTAKE_PER_MINUTE: ""
+    # Age beyond which a reported start time is not taken over, in ms (3600000-604800000). Default 86400000.
+    INTAKE_MAX_AGE_MS: ""
+    # Days the delivery log is kept (1-730). Default 90.
+    INTAKE_DELIVERY_RETENTION_DAYS: ""
+    # Hour of its daily cleanup, server time (0-23). Default 3.
+    INTAKE_CLEANUP_HOUR: ""
+    # Deployments one list returns (50-10000). Default 1000.
+    DEPLOYMENT_LIST_MAX_ROWS: ""
+    # Deployments one report reads (100-50000). Default 5000.
+    DEPLOYMENT_METRICS_MAX_ROWS: ""
+    # Two equal reports without an id within this time are one (1-1440). Default 10.
+    DEPLOYMENT_REPEAT_MINUTES: ""
+    # Deployment reports or gate questions per minute (1-6000). Default 120.
+    DEPLOYMENT_REPORTS_PER_MINUTE: ""
+    # Deployment webhooks per address and minute (1-6000). Default 300.
+    DEPLOYMENT_WEBHOOKS_PER_MINUTE: ""
+
+    # CMDB, assets and vulnerabilities
+    # Configuration items one list returns (50-10000). Default 500.
+    CMDB_LIST_MAX_ITEMS: ""
+    # Hosts in one inventory push (1-1000). Default 200.
+    CMDB_INGEST_MAX_HOSTS: ""
+    # Inventory pushes per minute (1-6000). Default 60.
+    CMDB_INGEST_PER_MINUTE: ""
+    # Rows of one lifecycle import (1-10000). Default 2000.
+    CMDB_LIFECYCLE_IMPORT_MAX_ROWS: ""
+    # Vulnerabilities in one imported file (1-50000). Default 5000.
+    CMDB_CVE_IMPORT_MAX_RECORDS: ""
+    # Vulnerabilities written per statement (1-5000). Default 1000.
+    CMDB_CVE_STORE_BATCH: ""
+    # Days the first NVD download looks back (1-120). Default 7.
+    CMDB_CVE_SYNC_FIRST_DAYS: ""
+    # NVD pages of one run (1-200). Default 30.
+    CMDB_CVE_SYNC_MAX_PAGES: ""
+    # Wait between NVD pages, in ms (6000-60000). Default 6500.
+    CMDB_CVE_SYNC_PAUSE_MS: ""
+    # Largest public feed answer, in bytes (1048576-209715200). Default 41943040.
+    CMDB_FEED_MAX_RESPONSE_BYTES: ""
+    # Time a public feed may take, in ms (5000-600000). Default 120000.
+    CMDB_FEED_TIMEOUT_MS: ""
+    # Cloud resources one sync accepts (100-20000). Default 5000.
+    CMDB_CLOUD_MAX_RESOURCES: ""
+    # Result pages read from a cloud provider (1-1000). Default 100.
+    CMDB_CLOUD_MAX_PAGES: ""
+    # Largest cloud answer, in bytes (OUTBOUND_MAX_RESPONSE_BYTES also applies) (65536-52428800). Default 5242880.
+    CMDB_CLOUD_MAX_RESPONSE_BYTES: ""
+    # Time a cloud request may take, in ms (1000-120000). Default 20000.
+    CMDB_CLOUD_TIMEOUT_MS: ""
+    # Characters of one setting of a cloud source (1000-100000). Default 20000.
+    CMDB_CLOUD_MAX_CONFIG_CHARS: ""
+    # Hour of the daily expiry reminders, server time (0-23). Default 7.
+    CMDB_EXPIRY_REMINDER_HOUR: ""
+    # Days before end of life a reminder is sent (1-365). Default 90.
+    CMDB_EOL_NOTICE_DAYS: ""
+    # Days before warranty, support, licence or contract ends a reminder is sent (1-365). Default 30.
+    CMDB_EXPIRY_NOTICE_DAYS: ""
+    # Dates passed longer ago are not mentioned (1-365). Default 30.
+    CMDB_EXPIRY_PAST_DAYS: ""
+    # Days within which a device counts as ending soon (1-730). Default 180.
+    CMDB_ENDING_SOON_DAYS: ""
+    # Days within which a contract counts as expiring (1-365). Default 30.
+    CMDB_CONTRACT_EXPIRING_DAYS: ""
+
+    # Error tracing
+    # Error reports per minute (1-6000). Default 120.
+    ERROR_INGEST_PER_MINUTE: ""
+    # Issues one list returns (50-10000). Default 1000.
+    ERROR_LIST_MAX_ISSUES: ""
+    # Hours before first sight in which a deployment is suspected (1-168). Default 24.
+    ERROR_SUSPECT_HOURS: ""
+    # Sample events kept per issue (1-200). Default 20.
+    ERROR_MAX_SAMPLES: ""
+    # Days error counts are kept (14-365). Default 90.
+    ERROR_KEEP_DAYS: ""
+    # Versions remembered per issue (1-2000). Default 200.
+    ERROR_MAX_VERSIONS: ""
+    # Affected users counted per issue (100-100000). Default 10000.
+    ERROR_MAX_USERS: ""
+
+    # Reports, calendar, knowledge base, reviews, on-call and portal
+    # Minutes between checks of report schedules (1-59). Default 1.
+    REPORT_SCHEDULER_EVERY_MINUTES: ""
+    # A run still "running" after this is marked failed, in ms (600000-86400000). Default 3600000.
+    REPORT_INTERRUPTED_AFTER_MS: ""
+    # Rows of a report table (10-500). Default 50.
+    REPORT_TABLE_ROWS: ""
+    # Longest range of one calendar request (45-400). Default 100.
+    CALENDAR_MAX_RANGE_DAYS: ""
+    # Reads of one calendar feed per hour (1-3600). Default 60.
+    CALENDAR_FEED_READS_PER_HOUR: ""
+    # Meeting invitations per organization and hour (1-500). Default 30.
+    CALENDAR_INVITES_PER_HOUR: ""
+    # Time a meeting provider may take, in ms (1000-60000). Default 10000.
+    CALENDAR_PROVIDER_TIMEOUT_MS: ""
+    # Articles one list returns (20-2000). Default 200.
+    KB_LIST_MAX_ARTICLES: ""
+    # Drafts one user may keep (1-500). Default 50.
+    KB_MAX_DRAFTS: ""
+    # Steps or checks of an article (1-500). Default 100.
+    KB_MAX_STEPS: ""
+    # Rows one review list returns (20-2000). Default 200.
+    REVIEW_LIST_MAX_ROWS: ""
+    # Records one chain of linked records shows (10-2000). Default 200.
+    RECORD_CHAIN_MAX_RECORDS: ""
+    # Link steps the chain follows (1-100). Default 20.
+    RECORD_CHAIN_MAX_STEPS: ""
+    # Longest on-call calendar request (42-366). Default 62.
+    ONCALL_MAX_CALENDAR_DAYS: ""
+    # Longest on-call range (31-1830). Default 366.
+    ONCALL_MAX_RANGE_DAYS: ""
+    # Portal requests a user may open per minute (1-600). Default 10.
+    PORTAL_REQUESTS_PER_MINUTE: ""
+    # Portal replies per user and minute (1-600). Default 30.
+    PORTAL_REPLIES_PER_MINUTE: ""
+
+    # Recordings in the chat
+    # Recordings one conversation holds at a time (1-1000). Default 50.
+    CHAT_MAX_ROOM_RECORDINGS: ""
+    # How often files of deleted conversations and messages are removed, in ms (10000-86400000). Default 600000.
+    CHAT_RECORDING_SWEEP_EVERY_MS: ""
+    # Recording requests (starts) a user may send a minute (1-10000). Default 10.
+    CHAT_RECORDING_STARTS_PER_MINUTE: ""
+    # Recording requests (parts) a user may send a minute (1-10000). Default 30.
+    CHAT_RECORDING_PARTS_PER_MINUTE: ""
+    # Recording requests (audio) a user may send a minute (1-10000). Default 120.
+    CHAT_RECORDING_AUDIO_PER_MINUTE: ""
+    # Recording requests (transcripts) a user may send a minute (1-10000). Default 120.
+    CHAT_RECORDING_TRANSCRIPTS_PER_MINUTE: ""
+    # Recording requests (transcribes) a user may send a minute (1-10000). Default 10.
+    CHAT_RECORDING_TRANSCRIBES_PER_MINUTE: ""
+    # Recording requests (deletes) a user may send a minute (1-10000). Default 20.
+    CHAT_RECORDING_DELETES_PER_MINUTE: ""
+
 frontend:
   enabled: true
   name: tfo-itsm-viz
